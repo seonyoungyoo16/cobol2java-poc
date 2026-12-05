@@ -1,0 +1,40 @@
+package c2j.rt;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+
+/** ORGANIZATION LINE SEQUENTIAL. 읽을 때 짧은 줄은 공백으로 채우고, 쓸 때 뒤 공백을 지운다 (GnuCOBOL과 같음). */
+public final class LineSequentialFile extends SequentialFile {
+
+    public LineSequentialFile(String name, String assign, Area record, Field statusField, int recordLength) {
+        super(name, assign, record, statusField, recordLength);
+    }
+
+    @Override
+    protected byte[] readRecord() throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream(recordLength);
+        int c;
+        boolean any = false;
+        while ((c = input().read()) != -1) {
+            any = true;
+            if (c == '\n') {
+                break;
+            }
+            if (line.size() < recordLength) {
+                line.write(c);
+            }
+        }
+        return any ? line.toByteArray() : null;
+    }
+
+    @Override
+    protected void writeRecord(OutputStream os, byte[] rec) throws IOException {
+        int end = recordLength;
+        while (end > 0 && rec[end - 1] == ' ') {
+            end--;
+        }
+        os.write(rec, 0, end);
+        os.write('\n');
+    }
+}

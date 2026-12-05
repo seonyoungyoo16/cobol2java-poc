@@ -1,0 +1,88 @@
+package c2j.conv;
+
+/** PICTURE 문자열 해석 결과. */
+public record Pic(String text, Category category, int digits, int scale, boolean signed, int displayLength) {
+    public enum Category { ALPHANUMERIC, ALPHABETIC, NUMERIC, NUMERIC_EDITED, ALPHANUMERIC_EDITED }
+
+    public static Pic parse(String text) {
+        StringBuilder exp = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (i + 1 < text.length() && text.charAt(i + 1) == '(') {
+                int close = text.indexOf(')', i);
+                int count = Integer.parseInt(text.substring(i + 2, close));
+                exp.append(String.valueOf(c).repeat(count));
+                i = close;
+            } else {
+                exp.append(c);
+            }
+        }
+        String e = exp.toString().toUpperCase();
+        boolean signed = false;
+        int digits = 0;
+        int scale = 0;
+        boolean afterV = false;
+        boolean hasX = false;
+        boolean hasA = false;
+        boolean edited = false;
+        int len = 0;
+        for (int i = 0; i < e.length(); i++) {
+            char c = e.charAt(i);
+            switch (c) {
+                case 'S' -> signed = true;
+                case 'V' -> afterV = true;
+                case '9' -> {
+                    digits++;
+                    if (afterV) {
+                        scale++;
+                    }
+                    len++;
+                }
+                case 'P' -> {
+                    edited = edited || false;
+                }
+                case 'X' -> {
+                    hasX = true;
+                    len++;
+                }
+                case 'A' -> {
+                    hasA = true;
+                    len++;
+                }
+                default -> {
+                    edited = true;
+                    if (c == 'C' && i + 1 < e.length() && e.charAt(i + 1) == 'R' || c == 'D' && i + 1 < e.length() && e.charAt(i + 1) == 'B') {
+                        len += 2;
+                        i++;
+                    } else {
+                        len++;
+                    }
+                    if (c == 'Z' || c == '*') {
+                        digits++;
+                        if (afterV) {
+                            scale++;
+                        }
+                    }
+                    if (c == '.') {
+                        afterV = true;
+                    }
+                }
+            }
+        }
+        Category cat;
+        if (hasX || (hasA && digits > 0)) {
+            cat = edited ? Category.ALPHANUMERIC_EDITED : Category.ALPHANUMERIC;
+        } else if (hasA) {
+            cat = Category.ALPHABETIC;
+        } else if (edited) {
+            cat = Category.NUMERIC_EDITED;
+        } else {
+            cat = Category.NUMERIC;
+        }
+        return new Pic(text, cat, digits, scale, signed, len);
+    }
+
+    public boolean isNumeric() {
+        return category == Category.NUMERIC;
+    }
+}

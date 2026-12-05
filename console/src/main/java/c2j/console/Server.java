@@ -1,0 +1,437 @@
+package c2j.console;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+
+/**
+ * 전환 콘솔 서버. 127.0.0.1 에만 묶는다. 모든 API 는 로그인 세션이 있어야 하며(로그인·hint 제외),
+ * GET 이 아닌 요청은 X-C2J-CSRF 헤더가 세션의 토큰과 같아야 한다. 통제 상태는 {@code --gov} 폴더(기본 out/governance).
+ * <pre>
+ *   java -cp build/converter:build/harness:build/console c2j.console.Server
+ *        [--port 8790] [--root 프로젝트 폴더] [--src 폴더|파일...] [--copy 폴더] [--runs out/verify] [--web console/web]
+ *        [--name 이름] [--gov 폴더] [--seed-accounts]
+ * </pre>
+ * --seed-accounts: 계정 파일이 없을 때 교육용 계정 6개(비밀번호 공통)를 만들고 로그인 화면에 미리 채운다. 운영에서는 쓰지 않는다.
+ */
+public final class Server {
+    private final HttpServer http;
+    private final Workspace ws;
+    private final Path web;
+    private final Assistant assistant;
+    private final Governance gov;
+    private final GovApi govApi;
+
+    public Server(Workspace ws, Path web, int port, Assistant assistant, Governance gov) throws IOException {
+        this.ws = ws;
+        this.assistant = assistant;
+        this.gov = gov;
+        Approvals approvals = new Approvals(gov, ws);
+        approvals.sync();
+        this.govApi = new GovApi(gov, approvals, new Evidence(gov, approvals));
+        this.web = web.toAbsolutePath().normalize();
+        this.http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
+        http.createContext("/api/", this::api);
+        http.createContext("/", this::staticFile);
+        http.setExecutor(Executors.newFixedThreadPool(8));
+    }
+
+    public void start() {
+        http.start();
+    }
+
+    public void stop() {
+        http.stop(0);
+    }
+
+    public int port() {
+        return http.getAddress().getPort();
+    }
+
+    public static void main(String[] args) throws IOException {
+        int port = 8790;
+        List<Path> src = new ArrayList<>();
+        List<Path> copy = new ArrayList<>();
+        Path root = Path.of(".");
+        Path runs = null;
+        Path web = null;
+        Path govDir = null;
+        boolean seed = false;
+        String name = "CardDemo 배치";
+        for (int i = 0; i < args.length; i++) {
+            switch (args[i]) {
+                case "--port" -> port = Integer.parseInt(args[++i]);
+                case "--root" -> root = Path.of(args[++i]);
+                case "--src" -> {
+                    while (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                        src.add(Path.of(args[++i]));
+                    }
+                }
+                case "--copy" -> copy.add(Path.of(args[++i]));
+                case "--runs" -> runs = Path.of(args[++i]);
+                case "--web" -> web = Path.of(args[++i]);
+                case "--name" -> name = args[++i];
+                case "--gov" -> govDir = Path.of(args[++i]);
+                case "--seed-accounts" -> seed = true;
+                default -> {
+                    System.err.println("unknown option " + args[i]);
+                    System.exit(1);
+                }
+            }
+        }
+        if (runs == null) {
+            runs = root.resolve("out/verify");
+        }
+        if (web == null) {
+            web = root.resolve("console/web");
+        }
+        if (govDir == null) {
+            govDir = root.resolve("out/governance");
+        }
+        if (src.isEmpty()) {
+            Path cbl = root.resolve("vendor/carddemo/app/cbl");
+            try (var st = Files.list(cbl)) {
+                st.filter(p -> p.getFileName().toString().toUpperCase().matches("CB.*\\.CBL")).sorted().forEach(src::add);
+            }
+        }
+        if (copy.isEmpty()) {
+            copy.add(root.resolve("vendor/carddemo/app/cpy"));
+        }
+        Workspace ws = new Workspace(name, src, copy, runs);
+        ClaudeClient claude = ClaudeClient.fromEnv();
+        Governance gov = new Governance(govDir, Clock.systemUTC(), seed);
+        Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist")), gov);
+        s.start();
+        System.out.println("console ready: http://127.0.0.1:" + s.port() + "/");
+        System.out.println("governance: " + govDir.toAbsolutePath().normalize() + (seed ? " (seed accounts)" : ""));
+        System.out.println(claude != null ? "AI review key: found (sending follows the AI policy)" : "AI review key: not set");
+    }
+
+    // ---------------------------------------------------------------- API
+
+    static String ip(HttpExchange ex) {
+        return ex.getRemoteAddress().getAddress().getHostAddress();
+    }
+
+    private static String cookie(HttpExchange ex, String name) {
+        for (String h : ex.getRequestHeaders().getOrDefault("Cookie", List.of())) {
+            for (String part : h.split(";")) {
+                String p = part.trim();
+                if (p.startsWith(name + "=")) {
+                    return p.substring(name.length() + 1);
+                }
+            }
+        }
+        return null;
+    }
+
+    static void checkCsrf(HttpExchange ex, Governance.Session s) {
+        String t = ex.getRequestHeaders().getFirst("X-C2J-CSRF");
+        if (t == null || !MessageDigest.isEqual(t.getBytes(StandardCharsets.UTF_8), s.csrf.getBytes(StandardCharsets.UTF_8))) {
+            throw new Governance.Denied(403, "요청을 확인할 수 없습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> readJson(HttpExchange ex) throws IOException {
+        byte[] raw = ex.getRequestBody().readNBytes(65_537);
+        if (raw.length > 65_536) {
+            throw new Governance.Denied(413, "요청이 너무 큽니다.");
+        }
+        if (raw.length == 0) {
+            return Map.of();
+        }
+        try {
+            Object o = Json.parse(new String(raw, StandardCharsets.UTF_8));
+            if (o instanceof Map<?, ?> m) {
+                return (Map<String, Object>) m;
+            }
+        } catch (RuntimeException e) {
+            // 아래
+        }
+        throw new Governance.Denied(400, "요청 형식이 올바르지 않습니다");
+    }
+
+    private void api(HttpExchange ex) throws IOException {
+        try (ex) {
+            String path = ex.getRequestURI().getPath();
+            String method = ex.getRequestMethod();
+            Map<String, String> q = query(ex.getRequestURI().getRawQuery());
+            String[] seg = path.substring("/api/".length()).split("/");
+            Object body;
+            try {
+                Governance.Session s = gov.session(cookie(ex, "c2j_sid"));
+                if (seg[0].equals("auth")) {
+                    body = govApi.auth(ex, method, seg, ip(ex), s);
+                } else {
+                    if (s == null) {
+                        throw new Governance.Denied(401, "로그인이 필요합니다.", Map.of("login", true));
+                    }
+                    if (!method.equals("GET")) {
+                        checkCsrf(ex, s);
+                    }
+                    if (gov.user(s.userId).mustChange) {
+                        throw new Governance.Denied(403, "비밀번호를 먼저 바꿔 주세요.", Map.of("mustChange", true));
+                    }
+                    gov.touch(s);
+                    body = govApi.handle(ex, s, method, seg, q);
+                    if (body == null) {
+                        body = console(ex, s, method, seg, q, path);
+                    }
+                }
+                if (body == GovApi.SENT) {
+                    return;
+                }
+            } catch (Governance.Denied e) {
+                Map<String, Object> m = new LinkedHashMap<>(e.extra);
+                m.put("error", e.getMessage());
+                send(ex, e.status, "application/json", Json.write(m));
+                return;
+            } catch (Assistant.Rejected e) {
+                send(ex, e.status, "application/json", Json.write(Map.of("error", e.getMessage())));
+                return;
+            } catch (Workspace.NotFound e) {
+                send(ex, 404, "application/json", Json.write(Map.of("error", e.getMessage())));
+                return;
+            } catch (NumberFormatException e) {
+                send(ex, 400, "application/json", Json.write(Map.of("error", "숫자 형식이 아닙니다")));
+                return;
+            } catch (Exception e) {
+                e.printStackTrace();
+                send(ex, 500, "application/json", Json.write(Map.of("error", "서버에서 처리하지 못했습니다: " + e)));
+                return;
+            }
+            send(ex, 200, "application/json", Json.write(body));
+        }
+    }
+
+    /** 기존 콘솔 API (인벤토리·코드·검증·AI 검토). 조회도 감사 기록에 남긴다. */
+    private Object console(HttpExchange ex, Governance.Session s, String method, String[] seg, Map<String, String> q, String path)
+            throws IOException, InterruptedException {
+        if (seg[0].equals("assist") && seg.length == 2 && method.equals("POST")) {
+            assist(ex, s, seg[1]);
+            return GovApi.SENT;
+        }
+        if (seg[0].equals("assist") && seg.length == 2 && method.equals("GET")) {
+            return assistInfo(s, seg[1]);
+        }
+        if (seg[0].equals("assist") && seg.length == 3 && seg[2].equals("preview") && method.equals("GET")) {
+            return preview(s, seg[1]);
+        }
+        if (method.equals("POST") && path.equals("/api/reload")) {
+            ws.reload();
+            return Map.of("ok", true);
+        }
+        if (method.equals("POST") && seg.length == 3 && seg[0].equals("programs") && seg[2].equals("download")) {
+            Workspace.Source src = ws.source(seg[1]);
+            if (src.java() == null) {
+                throw new Workspace.NotFound("변환 Java가 없습니다: " + seg[1]);
+            }
+            gov.record(s, "JAVA_DOWNLOADED", seg[1], Map.of("file", src.javaFile(), "sha256", AuditLog.sha256(src.java())));
+            return Map.of("ok", true);
+        }
+        if (!method.equals("GET")) {
+            throw new Governance.Denied(405, "허용되지 않는 요청입니다");
+        }
+        if (seg.length == 1 && seg[0].equals("overview")) {
+            return ws.overview();
+        }
+        if (seg.length == 2 && seg[0].equals("programs")) {
+            Map<String, Object> p = ws.program(seg[1]);
+            gov.record(s, "SOURCE_VIEWED", seg[1], Map.of());
+            return p;
+        }
+        if (seg.length == 1 && seg[0].equals("runs")) {
+            return ws.runs();
+        }
+        if (seg.length == 3 && seg[0].equals("runs")) {
+            Map<String, Object> r = ws.run(seg[1], seg[2]);
+            gov.record(s, "RUN_VIEWED", seg[1] + "/" + seg[2], Map.of());
+            return r;
+        }
+        if (seg.length == 4 && seg[0].equals("runs") && seg[3].equals("records")) {
+            return ws.records(seg[1], seg[2], q.getOrDefault("file", ""), intParam(q, "from", 0),
+                    intParam(q, "limit", 200), "true".equals(q.get("onlyDiff")));
+        }
+        throw new Workspace.NotFound("없는 API입니다: " + path);
+    }
+
+    // ---------------------------------------------------------------- AI 검토 (외부 전송 정책)
+
+    private boolean mayRequestAi(Governance.Session s) {
+        Governance.Role r = gov.user(s.userId).role;
+        return r == Governance.Role.dev || r == Governance.Role.qa;
+    }
+
+    private Map<String, Object> assistInfo(Governance.Session s, String id) throws IOException {
+        Map<String, Object> info = new LinkedHashMap<>(assistant.info(id));
+        Map<String, Object> p = gov.policy();
+        Map<String, Object> pol = new LinkedHashMap<>();
+        pol.put("mode", p.get("mode"));
+        pol.put("host", "gateway".equals(p.get("mode")) ? URI.create((String) p.get("url")).getHost() : null);
+        pol.put("models", p.get("models"));
+        pol.put("daily", p.get("daily"));
+        pol.put("today", p.get("today"));
+        pol.put("changedAt", p.get("changedAt"));
+        pol.put("changedByName", p.get("changedBy") instanceof String by ? gov.nameOf(by) : null);
+        info.put("policy", pol);
+        info.put("canRequest", mayRequestAi(s));
+        return info;
+    }
+
+    /** 전송 전 확인용: 정책·권한 확인 후 보낼 파일과 내용 해시. */
+    private Map<String, Object> preview(Governance.Session s, String id) throws IOException {
+        Map<String, Object> p = checkAi(s, id);
+        Map<String, Object> out = new LinkedHashMap<>(assistant.payload(id));
+        out.put("url", p.get("url"));
+        out.put("models", p.get("models"));
+        out.put("today", p.get("today"));
+        out.put("daily", p.get("daily"));
+        return out;
+    }
+
+    private Map<String, Object> checkAi(Governance.Session s, String id) throws IOException {
+        if (!mayRequestAi(s)) {
+            throw gov.deny(s, id, "AI 검토 요청은 전환 개발자와 검토자만 할 수 있습니다.");
+        }
+        ws.source(id);
+        Map<String, Object> p = gov.policy();
+        if (!"gateway".equals(p.get("mode"))) {
+            gov.audit.append(s.userId, gov.user(s.userId).role.name(), s.ip, "AI_BLOCKED", id, "denied", Map.of("reason", "외부 전송 정책: 차단"));
+            throw new Governance.Denied(403, "AI 외부 전송이 꺼져 있습니다. 필요하면 보안관리자에게 허용을 요청하세요.");
+        }
+        if (!assistant.available()) {
+            throw new Assistant.Rejected(503, "ANTHROPIC_API_KEY 환경변수가 없어 Claude를 쓸 수 없습니다.");
+        }
+        return p;
+    }
+
+    /** AI 검토: 요청 본문 {"model":..., "sha256": 미리보기에서 받은 값}, 응답은 줄마다 JSON 하나(application/x-ndjson). */
+    @SuppressWarnings("unchecked")
+    private void assist(HttpExchange ex, Governance.Session s, String id) throws IOException, InterruptedException {
+        Map<String, Object> req = readJson(ex);
+        String model = Governance.str(req, "model");
+        Map<String, Object> p = checkAi(s, id);
+        if (!((List<String>) p.get("models")).contains(model)) {
+            throw new Governance.Denied(400, "정책에서 허용하지 않은 모델입니다: " + model);
+        }
+        if (((Number) p.get("today")).longValue() >= ((Number) p.get("daily")).longValue()) {
+            throw new Governance.Denied(429, "오늘 전송 한도(" + p.get("daily") + "건)를 모두 썼습니다. 보안관리자에게 한도 조정을 요청하세요.");
+        }
+        Map<String, Object> pay = assistant.payload(id);
+        if (!pay.get("sha256").equals(Governance.str(req, "sha256"))) {
+            throw new Governance.Denied(409, "확인한 뒤로 보낼 내용이 바뀌었습니다. 다시 확인해 주세요.");
+        }
+        String url = (String) p.get("url");
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("model", model);
+        d.put("host", URI.create(url).getHost());
+        d.put("bytes", pay.get("bytes"));
+        d.put("files", (long) ((List<?>) pay.get("files")).size());
+        d.put("sha256", pay.get("sha256"));
+        gov.record(s, "AI_SENT", id, d);
+        ClaudeClient client = assistant.client().withBaseUrl(url);
+        ex.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        ex.sendResponseHeaders(200, 0);
+        OutputStream os = ex.getResponseBody();
+        try {
+            assistant.run(id, model, ev -> {
+                try {
+                    os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                } catch (IOException e) {
+                    throw ClaudeClient.closed(e);
+                }
+            }, client);
+        } catch (Assistant.Rejected e) {
+            os.write((Json.write(Map.of("type", "error", "message", e.getMessage())) + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        try {
+            os.close();
+        } catch (IOException ignored) {
+            // 화면이 먼저 닫혔다
+        }
+    }
+
+    static int intParam(Map<String, String> q, String k, int def) {
+        String v = q.get(k);
+        return v == null || v.isEmpty() ? def : Integer.parseInt(v);
+    }
+
+    private static Map<String, String> query(String raw) {
+        Map<String, String> m = new HashMap<>();
+        if (raw == null) {
+            return m;
+        }
+        for (String kv : raw.split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0) {
+                m.put(URLDecoder.decode(kv.substring(0, i), StandardCharsets.UTF_8),
+                        URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8));
+            }
+        }
+        return m;
+    }
+
+    // ---------------------------------------------------------------- 정적 파일
+
+    private static final Map<String, String> TYPES = Map.of(
+            "html", "text/html; charset=utf-8", "css", "text/css; charset=utf-8",
+            "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "ico", "image/x-icon");
+
+    private void staticFile(HttpExchange ex) throws IOException {
+        try (ex) {
+            if (!ex.getRequestMethod().equals("GET")) {
+                send(ex, 405, "text/plain; charset=utf-8", "405");
+                return;
+            }
+            String p = ex.getRequestURI().getPath();
+            if (p.equals("/") || !p.contains(".")) {
+                p = "/index.html"; // 화면 경로(#/...)는 모두 한 페이지에서 처리
+            }
+            Path f = web.resolve(p.substring(1)).normalize();
+            if (!f.startsWith(web) || !Files.isRegularFile(f)) {
+                send(ex, 404, "text/plain; charset=utf-8", "not found");
+                return;
+            }
+            String name = f.getFileName().toString();
+            String type = TYPES.getOrDefault(name.substring(name.lastIndexOf('.') + 1), "application/octet-stream");
+            send(ex, 200, type, Files.readAllBytes(f));
+        }
+    }
+
+    static void send(HttpExchange ex, int status, String type, String body) throws IOException {
+        send(ex, status, type.contains("charset") ? type : type + "; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static void send(HttpExchange ex, int status, String type, byte[] body) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", type);
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        ex.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+        if (body.length > 0) {
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(body);
+            }
+        }
+    }
+}

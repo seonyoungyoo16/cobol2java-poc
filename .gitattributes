@@ -1,0 +1,4 @@
+# 골든·검증 데이터는 바이트 그대로 비교하므로 줄바꿈 변환 금지
+test-data/** -text
+*.sh text eol=lf
+*.cbl text eol=lf

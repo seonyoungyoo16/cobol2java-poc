@@ -1,0 +1,190 @@
+/* 동등성 검증: 실행 목록 + 상세(증명 카드, 파일 구성, 레코드 나란히 보기) */
+(function () {
+  'use strict';
+  const { esc, n, icon } = App;
+
+  const artifactLabel = (f, recLen) => {
+    if (f === 'SYSOUT.txt') return '화면 출력 (SYSOUT)';
+    if (f === 'rc.txt') return '종료 코드';
+    const dd = f.replace(/\.dat$/, '');
+    return recLen ? `출력 파일 ${dd} · ${n(recLen)}바이트 레코드` : `출력 파일 ${dd}`;
+  };
+  const rerun = (r) => `${r.missing ? `MISSING=${r.missing} ` : ''}./scripts/verify.sh ${r.program} ${r.dataset} ${r.inputDir || '<입력 폴더>'}`;
+
+  // ---------------------------------------------------------------- 목록
+  App.views.runs = async (main, params, query, alive) => {
+    main.innerHTML = App.skeleton(6);
+    const [runs, ap] = await Promise.all([App.api('/api/runs'), App.api('/api/approvals')]);
+    if (!alive()) return;
+    const amap = Object.fromEntries(ap.items.map((x) => [x.id, x]));
+    const prog = query.program || '';
+    const list = prog ? runs.filter((r) => r.program === prog) : runs;
+    const pass = runs.filter((r) => r.allSame).length;
+    const programs = new Set(runs.map((r) => r.program)).size;
+    main.innerHTML = `
+      <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><span>동등성 검증</span></div>
+      <div class="page-head">
+        <div><h1>동등성 검증</h1>
+          <p class="page-sub">같은 입력으로 원본 COBOL과 변환된 Java를 실행해 산출물을 바이트 단위로 비교한 기록입니다.</p></div>
+      </div>
+      ${runs.length ? `
+      <div class="queue" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <div class="q ok" style="cursor:default"><span class="q-label">${icon('check')}통과</span><span class="q-value">${n(pass)}<small>/ ${n(runs.length)}회</small></span><span class="q-foot">모든 산출물이 원본과 같음</span></div>
+        <div class="q ${runs.length - pass ? 'err' : ''}" style="cursor:default"><span class="q-label">${icon('x')}불일치</span><span class="q-value">${n(runs.length - pass)}<small>회</small></span><span class="q-foot">하나 이상의 산출물이 다름</span></div>
+        <div class="q" style="cursor:default"><span class="q-label">${icon('code')}검증한 프로그램</span><span class="q-value">${n(programs)}<small>개</small></span><span class="q-foot">데이터셋 ${n(new Set(runs.map((r) => r.dataset)).size)}종</span></div>
+      </div>` : ''}
+      <section class="card">
+        <div class="card-head"><h2>실행 기록</h2>
+          ${prog ? `<span class="chip">프로그램: <b class="mono" style="margin:0 4px">${esc(prog)}</b><a href="#/runs" aria-label="프로그램 필터 해제" style="display:inline-flex;color:var(--text-3)">${icon('x')}</a></span>` : ''}
+        </div>
+        ${list.length ? `
+        <div class="table-wrap"><table class="t">
+          <thead><tr><th>프로그램</th><th>데이터셋</th><th>판정</th><th class="hide-sm">산출물</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th></th></tr></thead>
+          <tbody>${list.map((r) => `
+            <tr>
+              <td><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
+              <td>${esc(App.dataset(r.dataset))}<span class="sub">${esc(App.datasetNote(r.dataset))}</span></td>
+              <td>${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
+              <td class="hide-sm"><span class="num">${n(r.sameArtifacts)}/${n(r.artifacts)}</span> 일치<span class="sub mono">${esc(r.artifactNames.join(' · '))}</span></td>
+              <td class="r hide-sm">${n(r.records)}</td>
+              <td class="hide-sm">${amap[r.program] ? `<a href="#/approvals/${esc(r.program)}">${App.badge(amap[r.program].state)}</a>` : '—'}</td>
+              <td class="hide-sm num nowrap">${App.time(r.generatedAt)}</td>
+              <td class="nowrap"><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">상세</a></td>
+            </tr>`).join('')}</tbody></table></div>
+        <div class="t-foot"><span>${n(list.length)}건${prog ? ` / 전체 ${n(runs.length)}건` : ''}</span><span>원본 GnuCOBOL 3.1.2 · 변환본 Java 21</span></div>`
+        : `<div class="empty">${icon('shield')}<h3>${prog ? `${esc(prog)}의 검증 기록이 없습니다` : '아직 검증 기록이 없습니다'}</h3>
+            <p>프로젝트 폴더에서 아래 명령으로 원본과 변환본을 실행해 비교하면 여기에 결과가 나타납니다.</p>
+            ${App.cmd(`./scripts/verify.sh ${prog || '<프로그램>'} carddemo vendor/carddemo/app/data/ASCII`)}</div>`}
+      </section>`;
+  };
+
+  // ---------------------------------------------------------------- 상세
+  App.views.run = async (main, params, query, alive) => {
+    main.innerHTML = App.skeleton(8);
+    const r = await App.api(`/api/runs/${encodeURIComponent(params.program)}/${encodeURIComponent(params.dataset)}`);
+    if (!alive()) return;
+    const arts = r.artifactDetails;
+    const failed = arts.filter((a) => !a.same);
+    const recTotal = arts.filter((a) => a.file !== 'rc.txt').reduce((s, a) => s + a.records, 0);
+    const state = { file: query.file || (failed[0] || arts[0]).file, onlyDiff: failed.length > 0, from: 0 };
+
+    main.innerHTML = `
+      <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><a href="#/runs">동등성 검증</a><span>/</span><span class="mono">${esc(r.program)}</span><span>/</span><span>${esc(App.dataset(r.dataset))}</span></div>
+      <div class="page-head">
+        <div><h1><span class="mono">${esc(r.program)}</span><span style="font-weight:400;color:var(--text-2)">· ${esc(App.dataset(r.dataset))}</span></h1>
+          <p class="page-sub">${esc(App.datasetNote(r.dataset))}${App.datasetNote(r.dataset) ? ' · ' : ''}실행 <span class="num">${App.time(r.generatedAt)}</span></p></div>
+        <div class="actions"><a class="btn" href="#/programs/${esc(r.program)}">${icon('code')}코드 비교</a>
+          <button class="btn" type="button" data-copy="${esc(rerun(r))}">${icon('terminal')}재실행 명령 복사</button></div>
+      </div>
+
+      <section class="proof ${r.allSame ? 'ok' : 'err'}" aria-label="동등성 판정">
+        <div class="gate">
+          <span class="gate-label">동등성 판정</span>
+          <span class="gate-state">${icon(r.allSame ? 'check' : 'x')}${r.allSame ? '통과' : '불일치'}</span>
+          <span class="gate-sub">${r.allSame ? `산출물 ${n(arts.length)}개 모두 바이트 단위로 같습니다` : `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다릅니다`}<br>비교 레코드 <span class="num">${n(recTotal)}</span>개</span>
+        </div>
+        <div class="prints">${arts.map((a) => `
+          <div class="print">
+            <span class="f">${esc(a.file)}<small>${esc(artifactLabel(a.file, a.recLen))}</small></span>
+            <span class="hashes">
+              <span>원본</span><code title="${esc(a.cobolSha256)}">${esc(a.cobolSha256)}</code>
+              <span>변환본</span><code class="${a.same ? '' : 'diff'}" title="${esc(a.javaSha256)}">${esc(a.javaSha256)}</code>
+            </span>
+            <span style="text-align:right">${a.same ? `<span class="badge ok">${icon('check')}일치</span>` : `<span class="badge err">${icon('x')}불일치</span>`}
+              <span class="sub num" style="display:block;color:var(--text-3);font-size:12px;margin-top:2px">${App.bytes(a.cobolBytes)}${a.same ? '' : ` → ${App.bytes(a.javaBytes)}`}</span></span>
+          </div>`).join('')}</div>
+      </section>
+
+      ${failed.map((a) => `
+      <div class="alert err" style="margin-top:12px">${icon('alert')}<div>
+        <b>${esc(a.file)} — ${a.diffRecord > 0 ? `${n(a.diffRecord)}번째 레코드의 ${n(a.diffOffsetInRecord + 1)}번째 바이트부터 다릅니다` : '한쪽 산출물이 없습니다'}</b>
+        <p>원본 ${n(a.records)}건 · 변환본 ${n(a.javaRecords)}건 (파일 위치 ${n(a.diffFileOffset)})</p>
+        <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
+
+      <div class="grid-2" style="margin-top:16px">
+        <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
+          <dl class="kv">
+            <dt>원본 실행</dt><dd>GnuCOBOL 3.1.2 <span class="mono">-fsign=EBCDIC</span> · 인덱스 파일 BDB</dd>
+            <dt>변환본 실행</dt><dd>Java 21 · c2j 런타임 <span class="mono">carddemo.batch.${esc(r.program.charAt(0) + r.program.slice(1).toLowerCase())}</span></dd>
+            <dt>시각 고정</dt><dd class="num">2026-12-05 09:30:15 UTC</dd>
+            <dt>데이터셋</dt><dd>${esc(App.dataset(r.dataset))}${r.inputDir ? ` <span class="mono" style="color:var(--text-3)">${esc(r.inputDir)}</span>` : ''}</dd>
+            <dt>입력 파일</dt><dd>${r.inputs.length ? r.inputs.map((f) => `<span class="mono">${esc(f.name)}</span> <span style="color:var(--text-3)">${App.bytes(f.bytes)}</span>`).join('<br>') : '—'}</dd>
+          </dl></div></section>
+        <section class="card"><div class="card-head"><h2>파일 구성 <span class="hint">JCL DD · 소스의 SELECT/FD/OPEN에서 읽음</span></h2></div>
+          <div class="table-wrap"><table class="t">
+            <thead><tr><th>DD</th><th>조직</th><th class="hide-sm">접근</th><th class="r">레코드</th><th class="hide-sm">키 (위치:길이)</th><th>열기</th></tr></thead>
+            <tbody>${r.files.map((f) => `<tr><td class="mono">${esc(f.dd)}</td><td>${esc(App.orgLabel(f.organization))}</td><td class="hide-sm">${f.access === 'RANDOM' ? '키 조회' : f.access === 'SEQUENTIAL' ? '순차' : esc(f.access)}</td><td class="r">${n(f.recordLength)}</td><td class="hide-sm mono">${f.key === '-' ? '—' : esc(f.key)}${f.alternateKeys !== '-' ? ` <span style="color:var(--text-3)">보조 ${esc(f.alternateKeys)}</span>` : ''}</td><td>${esc(openLabel(f.open))}</td></tr>`).join('')}</tbody>
+          </table></div></section>
+      </div>
+
+      <section class="card" style="margin-top:16px" id="recCard">
+        <div class="card-head"><h2>산출물 나란히 보기 <span class="hint">레코드 단위 · 출력 불가 바이트는 ·</span></h2>
+          <div class="rec-tools">
+            <div class="tabs" role="tablist" aria-label="산출물">${arts.map((a) => `<button class="tab" role="tab" type="button" data-file="${esc(a.file)}" aria-selected="${a.file === state.file}"><span class="mono">${esc(a.file)}</span>${a.same ? '' : `<span class="cnt fp-err">${icon('x')}</span>`}</button>`).join('')}</div>
+            <label class="switch"><input type="checkbox" id="onlyDiff" ${state.onlyDiff ? 'checked' : ''}>다른 레코드만</label>
+          </div>
+        </div>
+        <div id="recs"></div>
+        <div class="t-foot" id="recFoot"></div>
+      </section>`;
+
+    const recs = document.getElementById('recs');
+    const foot = document.getElementById('recFoot');
+    const LIMIT = 200;
+    let reqSeq = 0;
+    const load = async () => {
+      const my = ++reqSeq;
+      recs.innerHTML = `<div class="card-body stack">${'<div class="sk"></div>'.repeat(5)}</div>`;
+      let d;
+      try {
+        d = await App.api(`/api/runs/${encodeURIComponent(r.program)}/${encodeURIComponent(r.dataset)}/records?file=${encodeURIComponent(state.file)}&from=${state.from}&limit=${LIMIT}&onlyDiff=${state.onlyDiff}`);
+      } catch (err) {
+        if (my !== reqSeq) return;
+        recs.innerHTML = `<div class="card-body">${App.errorView(err, true)}</div>`;
+        recs.querySelector('[data-retry]').addEventListener('click', load);
+        foot.innerHTML = '';
+        return;
+      }
+      if (my !== reqSeq || !alive()) return;
+      if (!d.rows.length) {
+        recs.innerHTML = `<div class="empty">${icon('check')}<h3>${state.onlyDiff ? '다른 레코드가 없습니다' : '레코드가 없습니다'}</h3><p>${state.onlyDiff ? `${esc(d.file)}의 ${n(d.total)}개 레코드가 원본과 모두 같습니다.` : '이 산출물은 비어 있습니다.'}</p>${state.onlyDiff ? '<button class="btn sm" type="button" id="showAll">전체 레코드 보기</button>' : ''}</div>`;
+        const sa = document.getElementById('showAll');
+        if (sa) sa.addEventListener('click', () => { state.onlyDiff = false; document.getElementById('onlyDiff').checked = false; state.from = 0; load(); });
+      } else {
+        recs.innerHTML = `<div class="recs">${d.rows.map((row) => row.same
+          ? `<div class="rec same"><span class="rn">${n(row.n)}</span><span class="rs">같음</span><span class="rt">${esc(row.cobol)}</span></div>`
+          : `<div class="rec diff"><span class="rn">${n(row.n)}</span><span class="rs">원본</span><span class="rt">${markAt(row.cobol, row.diffAt)}</span><span class="rs">변환본</span><span class="rt j">${markAt(row.java, row.diffAt)}</span></div>`).join('')}</div>`;
+      }
+      const end = Math.min(d.from + d.rows.length, d.matching);
+      foot.innerHTML = `<span>${d.matching ? `${n(d.from + 1)}–${n(end)}` : '0'} / ${n(d.matching)}${state.onlyDiff ? ` (전체 ${n(d.total)}개 중 다른 레코드)` : '개 레코드'}${d.recLen ? ` · 레코드 길이 ${n(d.recLen)}` : ' · 줄 단위'}</span>
+        <span class="pager"><button class="icon-btn" type="button" id="pPrev" aria-label="이전 페이지" ${d.from > 0 ? '' : 'disabled'}>${icon('left')}</button>
+        <button class="icon-btn" type="button" id="pNext" aria-label="다음 페이지" ${end < d.matching ? '' : 'disabled'}>${icon('right')}</button></span>`;
+      document.getElementById('pPrev').addEventListener('click', () => { state.from = Math.max(0, state.from - LIMIT); load(); });
+      document.getElementById('pNext').addEventListener('click', () => { state.from += LIMIT; load(); });
+    };
+    main.querySelectorAll('[data-file]').forEach((t) => t.addEventListener('click', () => {
+      state.file = t.dataset.file;
+      state.from = 0;
+      main.querySelectorAll('[data-file]').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+      load();
+    }));
+    document.getElementById('onlyDiff').addEventListener('change', (e) => { state.onlyDiff = e.target.checked; state.from = 0; load(); });
+    main.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
+      const t = main.querySelector(`[data-file="${CSS.escape(b.dataset.jump)}"]`);
+      state.onlyDiff = true;
+      document.getElementById('onlyDiff').checked = true;
+      if (t) t.click(); else load();
+      document.getElementById('recCard').scrollIntoView({ block: 'start' });
+    }));
+    load();
+  };
+
+  function markAt(text, at) {
+    if (text == null) return '<span style="color:var(--text-3);font-family:var(--font)">(레코드 없음)</span>';
+    if (at < 0 || at >= text.length) return esc(text);
+    return `${esc(text.slice(0, at))}<mark>${esc(text.charAt(at))}</mark>${esc(text.slice(at + 1))}`;
+  }
+  function openLabel(o) {
+    return o.split(',').map((m) => ({ INPUT: '읽기', OUTPUT: '쓰기', 'I-O': '갱신', EXTEND: '추가', NONE: '열지 않음' }[m] || m)).join(' · ');
+  }
+})();

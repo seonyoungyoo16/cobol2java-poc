@@ -1,0 +1,319 @@
+package c2j.rt;
+
+import java.io.BufferedOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+
+/** 생성된 Java 코드가 호출하는 COBOL 문장 의미 모음. */
+public final class Cob {
+    private Cob() {
+    }
+
+    /** SYSOUT. 바이트를 그대로 내보내기 위해 ISO-8859-1. */
+    public static PrintStream out = new PrintStream(
+            new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, StandardCharsets.ISO_8859_1);
+
+    /** 나눗셈 중간 결과 정밀도. GnuCOBOL의 십진 연산처럼 결과 저장 전 절사에 충분한 자릿수. */
+    private static final int DIV_SCALE = 38;
+
+    public static BigDecimal n(String literal) {
+        return new BigDecimal(literal);
+    }
+
+    // ---------------------------------------------------------------- MOVE
+
+    public static void move(Field src, Field... targets) {
+        for (Field dst : targets) {
+            moveOne(src, dst);
+        }
+    }
+
+    private static void moveOne(Field src, Field dst) {
+        if (src.isGroup() || dst.isGroup()) {
+            dst.setRawBytes(src.rawBytes());
+        } else if (dst instanceof NumericField nd) {
+            if (src instanceof ZonedField zs && dst instanceof ZonedField zd && invalidInteger(zs) && zd.scale == 0) {
+                zd.moveInvalidFrom(zs);
+            } else if (src instanceof NumericField ns) {
+                nd.set(ns.get());
+            } else {
+                nd.set(alphaAsInteger(src.raw()));
+            }
+        } else if (src instanceof ZonedField zs && invalidInteger(zs)) {
+            dst.setRaw(zs.raw()); // GnuCOBOL: 숫자가 아닌 바이트도 그대로 옮긴다
+        } else if (src instanceof NumericField ns) {
+            dst.setRaw(ns.unsignedDigits());
+        } else {
+            dst.setRaw(src.raw());
+        }
+    }
+
+    /** 숫자가 아닌 바이트가 든 부호 없는 정수 존드 필드인가. 이때만 바이트 단위 MOVE 규칙을 쓴다. */
+    private static boolean invalidInteger(ZonedField z) {
+        return !z.signed && z.scale == 0 && z.hasNonDigit();
+    }
+
+    public static void move(String literal, Field... targets) {
+        for (Field dst : targets) {
+            if (dst instanceof NumericField nd && !dst.isGroup()) {
+                nd.set(alphaAsInteger(literal));
+            } else {
+                dst.setRaw(literal);
+            }
+        }
+    }
+
+    public static void move(BigDecimal literal, Field... targets) {
+        for (Field dst : targets) {
+            if (dst instanceof NumericField nd) {
+                nd.set(literal);
+            } else {
+                dst.setRaw(literal.abs().toPlainString().replace(".", ""));
+            }
+        }
+    }
+
+    public static void move(Figurative f, Field... targets) {
+        for (Field dst : targets) {
+            if (f == Figurative.ZERO && dst instanceof NumericField nd) {
+                nd.set(BigDecimal.ZERO);
+            } else {
+                dst.fill(f.fill);
+            }
+        }
+    }
+
+    private static BigDecimal alphaAsInteger(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            sb.append(c >= '0' && c <= '9' ? c : (char) ('0' + (c & 0x0F) % 10));
+        }
+        return sb.length() == 0 ? BigDecimal.ZERO : new BigDecimal(sb.toString());
+    }
+
+    // ---------------------------------------------------------------- 산술
+
+    /** 산술식에서 항목 값. */
+    public static BigDecimal v(Field f) {
+        if (f instanceof NumericField nf) {
+            return nf.get();
+        }
+        return alphaAsInteger(f.raw());
+    }
+
+    public static BigDecimal div(BigDecimal a, BigDecimal b) {
+        if (b.signum() == 0) {
+            throw new CobolRuntimeException("divide by zero");
+        }
+        return a.divide(b, DIV_SCALE, RoundingMode.DOWN);
+    }
+
+    public static BigDecimal pow(BigDecimal a, BigDecimal b) {
+        if (b.scale() <= 0 || b.stripTrailingZeros().scale() <= 0) {
+            return a.pow(b.intValueExact(), MathContext.DECIMAL128);
+        }
+        return BigDecimal.valueOf(Math.pow(a.doubleValue(), b.doubleValue()));
+    }
+
+    public static void compute(NumericField target, BigDecimal value, boolean rounded) {
+        if (rounded) {
+            target.setRounded(value);
+        } else {
+            target.set(value);
+        }
+    }
+
+    public static void add(BigDecimal value, NumericField target, boolean rounded) {
+        compute(target, target.get().add(value), rounded);
+    }
+
+    public static void subtract(BigDecimal value, NumericField target, boolean rounded) {
+        compute(target, target.get().subtract(value), rounded);
+    }
+
+    // ---------------------------------------------------------------- 비교
+
+    /** COBOL 비교. 둘 다 숫자면 값 비교, 아니면 공백 채움 영숫자 비교. */
+    public static int cmp(Object a, Object b) {
+        if (isNumericOperand(a, b) && isNumericOperand(b, a)) {
+            return numValue(a).compareTo(numValue(b));
+        }
+        String sa = alphaValue(a, b);
+        String sb = alphaValue(b, a);
+        int n = Math.max(sa.length(), sb.length());
+        for (int i = 0; i < n; i++) {
+            char ca = i < sa.length() ? sa.charAt(i) : ' ';
+            char cb = i < sb.length() ? sb.charAt(i) : ' ';
+            if (ca != cb) {
+                return ca < cb ? -1 : 1;
+            }
+        }
+        return 0;
+    }
+
+    public static boolean eq(Object a, Object b) {
+        return cmp(a, b) == 0;
+    }
+
+    private static boolean isNumericOperand(Object x, Object other) {
+        if (x instanceof Field f) {
+            return f.isNumericCategory() && !f.isGroup();
+        }
+        if (x instanceof BigDecimal) {
+            return true;
+        }
+        if (x == Figurative.ZERO) {
+            return !(other instanceof Field f) || f.isNumericCategory();
+        }
+        return false;
+    }
+
+    private static BigDecimal numValue(Object x) {
+        if (x instanceof NumericField nf) {
+            return nf.get();
+        }
+        if (x instanceof BigDecimal bd) {
+            return bd;
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private static String alphaValue(Object x, Object other) {
+        if (x instanceof NumericField nf && !nf.isGroup()) {
+            return nf.unsignedDigits();
+        }
+        if (x instanceof Field f) {
+            return f.raw();
+        }
+        if (x instanceof BigDecimal bd) {
+            return bd.abs().toPlainString();
+        }
+        if (x instanceof Figurative fg) {
+            int n = other instanceof Field f ? f.length() : other.toString().length();
+            return String.valueOf((char) (fg.fill & 0xFF)).repeat(Math.max(1, n));
+        }
+        return x.toString();
+    }
+
+    public static boolean isNumeric(Field f) {
+        if (f instanceof NumericField nf) {
+            return nf.isValidNumeric();
+        }
+        String s = f.raw();
+        if (s.isEmpty()) {
+            return false;
+        }
+        for (char c : s.toCharArray()) {
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static boolean isAlphabetic(Field f) {
+        for (char c : f.raw().toCharArray()) {
+            if (!(c == ' ' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- DISPLAY
+
+    public static void display(Object... items) {
+        StringBuilder sb = new StringBuilder();
+        for (Object o : items) {
+            if (o instanceof Field f) {
+                sb.append(f.displayText());
+            } else if (o instanceof BigDecimal bd) {
+                sb.append(bd.toPlainString());
+            } else if (o instanceof Figurative fg) {
+                sb.append((char) (fg.fill & 0xFF));
+            } else {
+                sb.append(o);
+            }
+        }
+        out.print(sb);
+        out.print('\n');
+    }
+
+    // ---------------------------------------------------------------- STRING
+
+    /** STRING 원본 하나. delimiter가 null이면 DELIMITED BY SIZE. */
+    public record StrPart(Object source, Object delimiter) {
+    }
+
+    public static StrPart part(Object source, Object delimiter) {
+        return new StrPart(source, delimiter);
+    }
+
+    /** STRING ... INTO target. 채운 만큼만 바꾸고 나머지는 그대로 둔다. 넘치면 true(OVERFLOW). */
+    public static boolean string(Field into, StrPart... parts) {
+        int pos = 0;
+        byte[] buf = into.area().bytes;
+        for (StrPart p : parts) {
+            String s = p.source() instanceof Field f ? f.raw() : p.source() instanceof BigDecimal bd ? bd.toPlainString() : p.source().toString();
+            if (p.delimiter() != null) {
+                String d = p.delimiter() instanceof Field f ? f.raw()
+                        : p.delimiter() instanceof Figurative fg ? String.valueOf((char) (fg.fill & 0xFF)) : p.delimiter().toString();
+                int i = s.indexOf(d);
+                if (i >= 0) {
+                    s = s.substring(0, i);
+                }
+            }
+            for (char c : s.toCharArray()) {
+                if (pos >= into.length()) {
+                    return true;
+                }
+                buf[into.offset() + pos++] = (byte) c;
+            }
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- FUNCTION
+
+    private static final DateTimeFormatter CD = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    /**
+     * FUNCTION CURRENT-DATE (21자). 환경변수 C2J_FIXED_TIME="yyyy-MM-dd HH:mm:ss" 가 있으면 그 시각으로 고정한다
+     * (원본 쪽 libfaketime 고정과 같은 조건으로 비교하기 위함).
+     */
+    public static String currentDate() {
+        String fixed = System.getProperty("c2j.fixedTime", System.getenv("C2J_FIXED_TIME"));
+        ZoneId zone = ZoneId.systemDefault();
+        ZonedDateTime now;
+        if (fixed != null && !fixed.isBlank()) {
+            now = LocalDateTime.parse(fixed.trim().replace(' ', 'T')).atZone(zone);
+        } else {
+            now = ZonedDateTime.now(zone);
+        }
+        int hundredths = now.getNano() / 10_000_000;
+        int offsetMin = now.getOffset().getTotalSeconds() / 60;
+        char sign = offsetMin < 0 ? '-' : '+';
+        offsetMin = Math.abs(offsetMin);
+        return now.format(CD) + String.format("%02d%c%02d%02d", hundredths, sign, offsetMin / 60, offsetMin % 60);
+    }
+
+    // ---------------------------------------------------------------- CALL
+
+    /** 외부 프로그램 호출. PoC에서는 LE 서비스 CEE3ABD(비정상 종료)만 지원한다. */
+    public static void call(String program, Field... args) {
+        if (program.equals("CEE3ABD")) {
+            int code = args.length > 0 && args[0] instanceof NumericField nf ? nf.get().intValue() : 0;
+            throw new Abend(code);
+        }
+        throw new CobolRuntimeException("CALL '" + program + "' is not available");
+    }
+}

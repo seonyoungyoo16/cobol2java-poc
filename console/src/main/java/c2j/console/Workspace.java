@@ -1,0 +1,612 @@
+package c2j.console;
+
+import c2j.conv.CobolProgramModel;
+import c2j.conv.Inventory;
+import c2j.conv.JavaGenerator;
+import c2j.conv.Lexer;
+import c2j.conv.Parser;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * 콘솔 화면이 보여줄 데이터를 만든다. HTTP와 분리해 테스트에서 직접 부를 수 있게 했다.
+ * 소스는 변환기로 직접 분석하고, 검증 결과는 scripts/verify.sh 가 남긴 out/verify/&lt;프로그램&gt;/&lt;데이터셋&gt;/ 을 읽는다.
+ */
+public final class Workspace {
+
+    /** 요청한 대상이 없을 때. HTTP 404로 바뀐다. */
+    public static final class NotFound extends RuntimeException {
+        public NotFound(String message) {
+            super(message);
+        }
+    }
+
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_-]{1,40}");
+    private static final Pattern MARKER = Pattern.compile("^(\\s*)// (\\S+):(\\d+) (\\S+)\\s*$");
+    private static final Pattern ERROR = Pattern.compile("^(\\S+?):(\\d+) \\[([^\\]]+)\\] (.*)$");
+    private static final String PACKAGE = "carddemo.batch";
+
+    private final String projectName;
+    private final List<Path> sources;
+    private final List<Path> copyDirs;
+    private final Path runsDir;
+    private Map<String, Analysis> programs = Map.of();
+
+    record Analysis(Path file, Inventory.Entry entry, JavaGenerator.Result java) {
+    }
+
+    public Workspace(String projectName, List<Path> sources, List<Path> copyDirs, Path runsDir) {
+        this.projectName = projectName;
+        this.sources = sources;
+        this.copyDirs = copyDirs;
+        this.runsDir = runsDir;
+        reload();
+    }
+
+    /** 소스를 다시 분석한다. */
+    public synchronized void reload() {
+        Map<String, Analysis> m = new LinkedHashMap<>();
+        for (Path f : sourceFiles()) {
+            Inventory.Entry e = Inventory.analyze(f, copyDirs);
+            JavaGenerator.Result r = null;
+            if (e.model() != null && e.convertible()) {
+                r = new JavaGenerator(e.model(), PACKAGE).generate();
+            }
+            String id = e.model() != null ? e.model().programId : stripExt(e.file());
+            m.put(id, new Analysis(f, e, r));
+        }
+        programs = m;
+    }
+
+    private List<Path> sourceFiles() {
+        List<Path> files = new ArrayList<>();
+        for (Path s : sources) {
+            if (Files.isDirectory(s)) {
+                try (Stream<Path> st = Files.list(s)) {
+                    st.filter(p -> p.getFileName().toString().toLowerCase().matches(".*\\.(cbl|cob)")).sorted().forEach(files::add);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            } else if (Files.isRegularFile(s)) {
+                files.add(s);
+            }
+        }
+        return files;
+    }
+
+    // ---------------------------------------------------------------- 인벤토리
+
+    public synchronized Map<String, Object> overview() throws IOException {
+        Map<String, List<Map<String, Object>>> runsByProgram = new LinkedHashMap<>();
+        for (Map<String, Object> r : runs()) {
+            runsByProgram.computeIfAbsent((String) r.get("program"), k -> new ArrayList<>()).add(r);
+        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        int lines = 0;
+        int stmts = 0;
+        int convertible = 0;
+        int verified = 0;
+        Map<String, Map<String, Object>> features = new TreeMap<>();
+        for (Map.Entry<String, Analysis> en : programs.entrySet()) {
+            Inventory.Entry e = en.getValue().entry();
+            CobolProgramModel m = e.model();
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("id", en.getKey());
+            p.put("file", e.file());
+            if (m == null) {
+                p.put("status", "parse-failed");
+                p.put("error", e.fatal());
+                list.add(p);
+                continue;
+            }
+            lines += m.sourceLines;
+            stmts += m.statementCount();
+            p.put("lines", m.sourceLines);
+            p.put("statements", m.statementCount());
+            p.put("paragraphs", m.paragraphs.size());
+            p.put("files", fileList(m));
+            p.put("copybooks", new ArrayList<>(m.copybooks));
+            p.put("calls", new ArrayList<>(m.calls));
+            p.put("blockers", e.convertErrors().size());
+            List<Map<String, Object>> pr = runsByProgram.getOrDefault(en.getKey(), List.of());
+            p.put("runs", pr.size());
+            String status;
+            if (!e.convertible()) {
+                status = "blocked";
+            } else {
+                convertible++;
+                if (pr.isEmpty()) {
+                    status = "unverified";
+                } else if (pr.stream().allMatch(r -> Boolean.TRUE.equals(r.get("allSame")))) {
+                    status = "verified";
+                    verified++;
+                } else {
+                    status = "mismatch";
+                }
+            }
+            p.put("status", status);
+            list.add(p);
+            for (String err : e.convertErrors()) {
+                Map<String, Object> pe = parseError(err);
+                String key = pe.get("feature") + "\u0000" + pe.get("summary");
+                Map<String, Object> f = features.computeIfAbsent(key, k -> {
+                    Map<String, Object> x = new LinkedHashMap<>();
+                    x.put("feature", pe.get("feature"));
+                    x.put("summary", pe.get("summary"));
+                    x.put("count", 0);
+                    x.put("programs", new ArrayList<String>());
+                    return x;
+                });
+                f.put("count", (Integer) f.get("count") + 1);
+                @SuppressWarnings("unchecked")
+                List<String> progs = (List<String>) f.get("programs");
+                if (!progs.contains(en.getKey())) {
+                    progs.add(en.getKey());
+                }
+            }
+        }
+        List<Map<String, Object>> feat = new ArrayList<>(features.values());
+        feat.sort((a, b) -> (Integer) b.get("count") - (Integer) a.get("count"));
+        Map<String, Object> totals = new LinkedHashMap<>();
+        totals.put("programs", programs.size());
+        totals.put("lines", lines);
+        totals.put("statements", stmts);
+        totals.put("convertible", convertible);
+        totals.put("verified", verified);
+        totals.put("runs", runs().size());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("project", projectName);
+        out.put("totals", totals);
+        out.put("programs", list);
+        out.put("features", feat);
+        return out;
+    }
+
+    private static List<Map<String, Object>> fileList(CobolProgramModel m) {
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (CobolProgramModel.FileDef f : m.files.values()) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("name", f.name);
+            x.put("dd", f.assign == null ? f.name : f.assign);
+            x.put("organization", f.organization);
+            x.put("access", f.access);
+            x.put("recordLength", f.recordLength);
+            files.add(x);
+        }
+        return files;
+    }
+
+    /** "FILE:LINE [FEATURE] message: detail" → 구조화. summary는 같은 종류끼리 묶이는 한국어 이름. */
+    static Map<String, Object> parseError(String err) {
+        Map<String, Object> x = new LinkedHashMap<>();
+        Matcher mm = ERROR.matcher(err);
+        Matcher any = Pattern.compile("^(?:(\\S+?):(\\d+):? )?.*?\\[([^\\]]+)\\] (.*)$").matcher(err);
+        String feature;
+        String message;
+        if (mm.matches()) {
+            x.put("file", mm.group(1));
+            x.put("line", Integer.parseInt(mm.group(2)));
+            feature = mm.group(3);
+            message = mm.group(4);
+        } else if (any.matches()) {
+            x.put("file", any.group(1));
+            x.put("line", any.group(2) == null ? 0 : Integer.parseInt(any.group(2)));
+            feature = any.group(3);
+            message = any.group(4);
+        } else {
+            x.put("file", null);
+            x.put("line", 0);
+            feature = "ETC";
+            message = err;
+        }
+        Matcher inner = Pattern.compile("^\\[([^\\]]+)\\] (.*)$").matcher(message);
+        if (inner.matches()) {
+            feature = inner.group(1);
+            message = inner.group(2);
+        }
+        x.put("feature", feature);
+        x.put("message", message);
+        x.put("summary", label(feature, message));
+        return x;
+    }
+
+    /** 변환을 막는 항목의 종류 이름 (화면 표시·묶음 기준). */
+    static String label(String feature, String message) {
+        String m = message.replaceAll(" \\(statement at [^)]*\\)", "");
+        if (m.startsWith("LENGTH OF")) {
+            return "LENGTH OF 특수 레지스터";
+        }
+        if (m.startsWith("FUNCTION ")) {
+            return m.replaceAll(" is not supported.*", "") + " 내장 함수";
+        }
+        return switch (feature) {
+            case "GO" -> "GO TO 분기";
+            case "OCCURS" -> "표(OCCURS) 참조";
+            case "ALL-LITERAL" -> "ALL 리터럴";
+            case "DATA" -> "지원하지 않는 데이터 항목";
+            case "SET" -> "지원하지 않는 SET 형식";
+            case "ALTER" -> "ALTER 문";
+            case "ACCEPT" -> "ACCEPT 문";
+            case "FILE" -> "레코드에 없는 파일 키";
+            case "88" -> "FILLER의 88 조건";
+            case "NEXT" -> "NEXT SENTENCE";
+            case "SYNTAX" -> "구문 해석 실패";
+            default -> m.startsWith("syntax error") ? feature + " 문 구문 해석 실패" : feature + " — " + m.replaceAll(": .*", "");
+        };
+    }
+
+    // ---------------------------------------------------------------- 코드 비교
+
+    public synchronized Map<String, Object> program(String id) throws IOException {
+        Analysis a = programs.get(id);
+        if (a == null) {
+            throw new NotFound("프로그램을 찾을 수 없습니다: " + id);
+        }
+        Inventory.Entry e = a.entry();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        out.put("file", e.file());
+        String cobol = new String(Files.readAllBytes(a.file()), StandardCharsets.ISO_8859_1);
+        out.put("cobol", Arrays.asList(cobol.replace("\r", "").split("\n", -1)));
+        if (cobol.endsWith("\n")) {
+            @SuppressWarnings("unchecked")
+            List<String> l = new ArrayList<>((List<String>) out.get("cobol"));
+            l.remove(l.size() - 1);
+            out.put("cobol", l);
+        }
+        CobolProgramModel m = e.model();
+        if (m != null) {
+            out.put("statements", m.statementCount());
+            out.put("paragraphs", m.paragraphs.size());
+            out.put("files", fileList(m));
+            out.put("copybooks", new ArrayList<>(m.copybooks));
+            out.put("verbs", m.verbCounts);
+        } else {
+            out.put("fatal", e.fatal());
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        for (String err : e.convertErrors()) {
+            Map<String, Object> pe = parseError(err);
+            pe.put("inSource", e.file().equals(pe.get("file")));
+            errors.add(pe);
+        }
+        out.put("blockers", errors);
+        JavaGenerator.Result r = a.java();
+        if (r != null && r.ok()) {
+            out.put("javaClass", PACKAGE + "." + r.className());
+            out.put("javaFile", r.className() + ".java");
+            List<String> javaLines = Arrays.asList(r.source().split("\n", -1));
+            out.put("java", javaLines);
+            out.put("javaToCobol", mapLines(javaLines, e.file()));
+        } else {
+            out.put("java", null);
+        }
+        return out;
+    }
+
+    /** AI 검토에 넘길 원본·변환본·막는 구문·카피북. */
+    public record Source(String id, String file, String cobol, String javaFile, String java,
+                         List<String> blockers, Map<String, String> copybooks) {
+    }
+
+    public synchronized Source source(String id) throws IOException {
+        Analysis a = programs.get(id);
+        if (a == null) {
+            throw new NotFound("프로그램을 찾을 수 없습니다: " + id);
+        }
+        Inventory.Entry e = a.entry();
+        String cobol = new String(Files.readAllBytes(a.file()), StandardCharsets.ISO_8859_1).replace("\r", "");
+        Map<String, String> cpy = new LinkedHashMap<>();
+        if (e.model() != null) {
+            for (String c : e.model().copybooks) {
+                Path f = findCopybook(c);
+                if (f != null) {
+                    cpy.put(f.getFileName().toString(), new String(Files.readAllBytes(f), StandardCharsets.ISO_8859_1).replace("\r", ""));
+                }
+            }
+        }
+        JavaGenerator.Result r = a.java();
+        boolean ok = r != null && r.ok();
+        List<String> blockers = new ArrayList<>(e.convertErrors());
+        if (e.fatal() != null) {
+            blockers.add(0, e.fatal());
+        }
+        return new Source(id, e.file(), cobol, ok ? r.className() + ".java" : null, ok ? r.source() : null, blockers, cpy);
+    }
+
+    private Path findCopybook(String name) {
+        for (Path d : copyDirs) {
+            for (String n : List.of(name, name + ".cpy", name + ".CPY", name.toUpperCase() + ".cpy", name.toUpperCase() + ".CPY")) {
+                Path f = d.resolve(n);
+                if (Files.isRegularFile(f)) {
+                    return f;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 생성 Java 줄마다 대응하는 원본 COBOL 줄(없으면 0). 생성기가 문장마다 남긴 "// 파일:줄 동사" 주석을 기준으로,
+     * 같은 들여쓰기 깊이 안의 줄은 가장 안쪽 문장에 속한다.
+     */
+    static int[] mapLines(List<String> java, String cobolFile) {
+        int[] map = new int[java.size()];
+        int[] stackIndent = new int[256];
+        int[] stackLine = new int[256];
+        int sp = 0;
+        for (int i = 0; i < java.size(); i++) {
+            String l = java.get(i);
+            if (l.isBlank()) {
+                continue;
+            }
+            int indent = 0;
+            while (indent < l.length() && l.charAt(indent) == ' ') {
+                indent++;
+            }
+            Matcher mk = MARKER.matcher(l);
+            if (mk.matches() && mk.group(2).equals(cobolFile)) {
+                while (sp > 0 && stackIndent[sp - 1] >= indent) {
+                    sp--;
+                }
+                stackIndent[sp] = indent;
+                stackLine[sp] = Integer.parseInt(mk.group(3));
+                sp++;
+                map[i] = stackLine[sp - 1];
+                continue;
+            }
+            while (sp > 0 && stackIndent[sp - 1] > indent) {
+                sp--;
+            }
+            map[i] = sp > 0 ? stackLine[sp - 1] : 0;
+        }
+        return map;
+    }
+
+    // ---------------------------------------------------------------- 동등성 검증
+
+    public List<Map<String, Object>> runs() throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!Files.isDirectory(runsDir)) {
+            return out;
+        }
+        try (Stream<Path> progs = Files.list(runsDir)) {
+            for (Path p : progs.sorted().toList()) {
+                if (!Files.isDirectory(p) || !NAME.matcher(p.getFileName().toString()).matches()) {
+                    continue;
+                }
+                try (Stream<Path> ds = Files.list(p)) {
+                    for (Path d : ds.sorted().toList()) {
+                        Path rep = d.resolve("report.json");
+                        if (Files.isRegularFile(rep) && NAME.matcher(d.getFileName().toString()).matches()) {
+                            out.add(summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep)));
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> summary(String program, String dataset, Map<String, Object> rep) {
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("program", program);
+        s.put("dataset", dataset);
+        s.put("generatedAt", rep.get("generatedAt"));
+        s.put("allSame", rep.get("allSame"));
+        List<Map<String, Object>> arts = (List<Map<String, Object>>) rep.get("artifacts");
+        s.put("artifacts", arts.size());
+        s.put("sameArtifacts", arts.stream().filter(a -> Boolean.TRUE.equals(a.get("same"))).count());
+        List<String> names = new ArrayList<>();
+        long records = 0;
+        for (Map<String, Object> a : arts) {
+            names.add((String) a.get("file"));
+            if (!"rc.txt".equals(a.get("file"))) {
+                records += ((Number) a.get("records")).longValue();
+            }
+        }
+        s.put("artifactNames", names);
+        s.put("records", records);
+        return s;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> readReport(Path rep) throws IOException {
+        return (Map<String, Object>) Json.parse(Files.readString(rep, StandardCharsets.UTF_8));
+    }
+
+    private Path runDir(String program, String dataset) {
+        if (!NAME.matcher(program).matches() || !NAME.matcher(dataset).matches()) {
+            throw new NotFound("잘못된 검증 실행 이름입니다");
+        }
+        Path d = runsDir.resolve(program).resolve(dataset);
+        if (!Files.isRegularFile(d.resolve("report.json"))) {
+            throw new NotFound("검증 기록이 없습니다: " + program + " / " + dataset);
+        }
+        return d;
+    }
+
+    /** 이 실행에 쓰인 변환 Java(java/src 아래 .java 하나)의 SHA-256. 없으면 null. */
+    public String runJavaSha(String program, String dataset) throws IOException {
+        Path src = runDir(program, dataset).resolve("java/src");
+        if (!Files.isDirectory(src)) {
+            return null;
+        }
+        try (Stream<Path> st = Files.walk(src)) {
+            List<Path> js = st.filter(f -> f.toString().endsWith(".java")).toList();
+            return js.size() == 1 ? AuditLog.sha256(Files.readAllBytes(js.get(0))) : null;
+        }
+    }
+
+    public Map<String, Object> run(String program, String dataset) throws IOException {
+        Path d = runDir(program, dataset);
+        Map<String, Object> rep = readReport(d.resolve("report.json"));
+        Map<String, Object> out = summary(program, dataset, rep);
+        out.put("artifactDetails", rep.get("artifacts"));
+        out.put("files", ddSpec(d.resolve("files.tsv")));
+        List<Map<String, Object>> inputs = new ArrayList<>();
+        Path in = d.resolve("input");
+        if (Files.isDirectory(in)) {
+            try (Stream<Path> st = Files.list(in)) {
+                for (Path f : st.sorted().toList()) {
+                    Map<String, Object> x = new LinkedHashMap<>();
+                    x.put("name", f.getFileName().toString());
+                    x.put("bytes", Files.size(f));
+                    inputs.add(x);
+                }
+            }
+        }
+        out.put("inputs", inputs);
+        Path dir = d.resolve("input-dir.txt");
+        out.put("inputDir", Files.isRegularFile(dir) ? Files.readString(dir, StandardCharsets.UTF_8).trim() : null);
+        Path missing = d.resolve("missing.txt");
+        out.put("missing", Files.isRegularFile(missing) ? Files.readString(missing, StandardCharsets.UTF_8).trim() : null);
+        return out;
+    }
+
+    private static List<Map<String, Object>> ddSpec(Path tsv) throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!Files.isRegularFile(tsv)) {
+            return out;
+        }
+        for (String line : Files.readAllLines(tsv, StandardCharsets.UTF_8)) {
+            String[] f = line.split("\t");
+            if (f.length < 8) {
+                continue;
+            }
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("name", f[0]);
+            x.put("dd", f[1]);
+            x.put("organization", f[2].replace('_', ' '));
+            x.put("access", f[3]);
+            x.put("recordLength", Integer.parseInt(f[4]));
+            x.put("key", f[5]);
+            x.put("alternateKeys", f[6]);
+            x.put("open", f[7]);
+            out.add(x);
+        }
+        return out;
+    }
+
+    /** 산출물 하나를 레코드 단위로 원본·변환본 나란히. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> records(String program, String dataset, String file, int from, int limit, boolean onlyDiff)
+            throws IOException {
+        Path d = runDir(program, dataset);
+        Map<String, Object> rep = readReport(d.resolve("report.json"));
+        Map<String, Object> art = null;
+        for (Map<String, Object> a : (List<Map<String, Object>>) rep.get("artifacts")) {
+            if (a.get("file").equals(file)) {
+                art = a;
+            }
+        }
+        if (art == null) {
+            throw new NotFound("산출물이 없습니다: " + file);
+        }
+        int recLen = ((Number) art.get("recLen")).intValue();
+        List<byte[]> cobol = split(read(d.resolve("cobol").resolve(file)), recLen);
+        List<byte[]> java = split(read(d.resolve("java").resolve(file)), recLen);
+        int total = Math.max(cobol.size(), java.size());
+        limit = Math.max(1, Math.min(limit, 500));
+        from = Math.max(0, from);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        int diffCount = 0;
+        int matched = 0;
+        for (int i = 0; i < total; i++) {
+            byte[] c = i < cobol.size() ? cobol.get(i) : null;
+            byte[] j = i < java.size() ? java.get(i) : null;
+            boolean same = c != null && j != null && Arrays.equals(c, j);
+            if (!same) {
+                diffCount++;
+            }
+            if (onlyDiff && same) {
+                continue;
+            }
+            if (matched++ < from || rows.size() >= limit) {
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("n", i + 1);
+            row.put("cobol", c == null ? null : show(c));
+            row.put("java", j == null ? null : show(j));
+            row.put("same", same);
+            row.put("diffAt", same || c == null || j == null ? -1 : firstDiff(c, j));
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("file", file);
+        out.put("recLen", recLen);
+        out.put("total", total);
+        out.put("diffCount", diffCount);
+        out.put("matching", onlyDiff ? diffCount : total);
+        out.put("from", from);
+        out.put("rows", rows);
+        return out;
+    }
+
+    private static byte[] read(Path p) throws IOException {
+        return Files.exists(p) ? Files.readAllBytes(p) : new byte[0];
+    }
+
+    private static List<byte[]> split(byte[] b, int recLen) {
+        List<byte[]> out = new ArrayList<>();
+        if (recLen > 0) {
+            for (int i = 0; i + recLen <= b.length; i += recLen) {
+                out.add(Arrays.copyOfRange(b, i, i + recLen));
+            }
+            if (b.length % recLen != 0) {
+                out.add(Arrays.copyOfRange(b, b.length - b.length % recLen, b.length));
+            }
+        } else {
+            int st = 0;
+            for (int i = 0; i < b.length; i++) {
+                if (b[i] == '\n') {
+                    out.add(Arrays.copyOfRange(b, st, i));
+                    st = i + 1;
+                }
+            }
+            if (st < b.length) {
+                out.add(Arrays.copyOfRange(b, st, b.length));
+            }
+        }
+        return out;
+    }
+
+    private static int firstDiff(byte[] a, byte[] b) {
+        int n = Math.min(a.length, b.length);
+        for (int i = 0; i < n; i++) {
+            if (a[i] != b[i]) {
+                return i;
+            }
+        }
+        return n;
+    }
+
+    /** 바이트를 글자 하나씩 (출력 불가 바이트는 0xNN 표기 대신 · 로, 위치가 어긋나지 않게). */
+    private static String show(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length);
+        for (byte v : b) {
+            int c = v & 0xFF;
+            sb.append(c >= 32 && c < 127 ? (char) c : '·');
+        }
+        return sb.toString();
+    }
+
+    private static String stripExt(String f) {
+        int i = f.lastIndexOf('.');
+        return i > 0 ? f.substring(0, i) : f;
+    }
+}

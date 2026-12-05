@@ -1,0 +1,63 @@
+package c2j.conv;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 파싱 결과 전체. */
+public final class CobolProgramModel {
+    public String programId;
+    public String sourceFile;
+    public int sourceLines;
+    public final Set<String> copybooks = new LinkedHashSet<>();
+    public final Map<String, FileDef> files = new LinkedHashMap<>();
+    /** 01/77 루트 항목 (섹션 순서). */
+    public final List<DataItem> roots = new ArrayList<>();
+    public final List<String> using = new ArrayList<>();
+    /** PROCEDURE DIVISION 첫 문단 앞 문장들. */
+    public final List<Ast.Stmt> mainBody = new ArrayList<>();
+    public final List<Ast.Paragraph> paragraphs = new ArrayList<>();
+    public final List<String> sections = new ArrayList<>();
+    /** 변환을 막는 문제 (미지원 구문 등). 위치 포함 문장. */
+    public final List<Diagnostic> diagnostics = new ArrayList<>();
+    public final Map<String, Integer> verbCounts = new LinkedHashMap<>();
+    public final Set<String> calls = new LinkedHashSet<>();
+    public boolean hasExecSql;
+    public boolean hasExecCics;
+
+    public record Diagnostic(String where, String feature, String message) {
+    }
+
+    public static final class FileDef {
+        public final String name;
+        public String assign;
+        public String organization = "SEQUENTIAL";
+        public String access = "SEQUENTIAL";
+        public String recordKey;
+        public final List<String> alternateKeys = new ArrayList<>();
+        public final List<Boolean> alternateDuplicates = new ArrayList<>();
+        public String status;
+        public final List<DataItem> records = new ArrayList<>();
+        public int recordLength;
+        public Token at;
+
+        public FileDef(String name) {
+            this.name = name;
+        }
+    }
+
+    public void diag(Token at, String feature, String message) {
+        diagnostics.add(new Diagnostic(at == null ? sourceFile : at.where(), feature, message));
+    }
+
+    public void countVerb(String verb) {
+        verbCounts.merge(verb, 1, Integer::sum);
+    }
+
+    public int statementCount() {
+        return verbCounts.values().stream().mapToInt(Integer::intValue).sum();
+    }
+}

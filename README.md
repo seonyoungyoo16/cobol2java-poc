@@ -1,0 +1,136 @@
+# cobol2java-poc
+
+배치 COBOL을 **규칙 기반 변환기**로 Java로 바꾸고, 원본과 변환본을 같은 입력으로 실행해 **출력이 바이트 단위로 같은지 자동으로 증명**하는 PoC.
+범위와 인수 기준은 [docs/poc-scope.md](docs/poc-scope.md)에 있다.
+
+```
+COBOL 소스 + COPYBOOK
+   │  converter (Lexer → Parser/AST → JavaGenerator)      ─ 미지원 구문이 있으면 코드를 내지 않고 목록으로 실패
+   ▼
+생성 Java (원본 줄 번호 주석) + runtime (COBOL 데이터 의미·파일 I/O)
+   │
+   ├─ 같은 입력 ─▶ GnuCOBOL로 원본 실행 (Docker)   ─┐
+   └─ 같은 입력 ─▶ 변환된 Java 실행                 ─┴▶ harness Compare: SYSOUT·출력 파일·갱신 파일 바이트 비교
+```
+
+## 현재 결과 (2026-12-05, Windows 11 로컬 + Docker Desktop)
+
+| 항목 | 결과 |
+|---|---|
+| 대상 | AWS CardDemo `CBACT04C` 월 이자 계산 배치 (코드 552줄, 문장 294개, 인덱스 파일 4개 + 순차 출력 1개) |
+| 변환 | 미지원 구문 0, 생성 Java 컴파일 성공 |
+| 동등성 — CardDemo 원본 데이터 | SYSOUT(152줄)·TRANSACT(50건)·ACCTFILE(50건)·종료코드 **모두 바이트 일치** |
+| 동등성 — 경계 데이터 | SYSOUT(183줄)·TRANSACT(76건, 음수 7건)·ACCTFILE(갱신 36건)·종료코드 **모두 바이트 일치**, DEFAULT 금리 재조회 39회 |
+| 읽기 전용 배치 4개 | `scripts/verify.sh`로 원본·변환본 실행 비교, SYSOUT·종료코드 **모두 바이트 일치** (아래 표) |
+| 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
+| 테스트 | JUnit 65개 통과 (런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·5개 프로그램 골든 통합 12건·대조 실험 2개·콘솔 서버 API·AI 검토 연동) |
+| 전환 콘솔 | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
+| 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 5개 → **5개 모두 실행 동등성 확인** |
+
+### 읽기 전용 배치 4개 (2026-12-05)
+
+| 프로그램 | 내용 | 데이터셋 | 비교 결과 |
+|---|---|---|---|
+| CBACT02C | 카드 파일(KSDS) 순차 출력 | CardDemo 원본 | SYSOUT 52줄·rc 일치 |
+| CBACT03C | 카드 교차참조(KSDS) 순차 출력 | CardDemo 원본 / 경계(`edge-trn`) | SYSOUT 102줄 / 108줄·rc 일치 |
+| CBCUS01C | 고객 파일(KSDS) 순차 출력 | CardDemo 원본 | SYSOUT 102줄·rc 일치 |
+| CBTRN01C | 일일 거래(순차 350B) 읽고 교차참조·계좌 키 조회 (파일 6개) | CardDemo 원본 | SYSOUT 1,807줄·rc 일치 (조회 실패 0건) |
+| CBTRN01C | 〃 | 경계(`edge-trn`) | SYSOUT 1,703줄·rc 일치 — 카드 조회 실패 44건, 계좌 조회 실패 28건 포함 |
+| CBTRN01C | 〃 | 거래 0건(`trn-empty`) | SYSOUT 4줄·rc 일치 — EOF 직후 공백 레코드로 한 번 조회하는 원본 동작까지 같음 |
+| CBTRN01C | 〃 | 거래 1건(`trn-one`) | SYSOUT 13줄·rc 일치 — 마지막 레코드를 EOF 뒤 한 번 더 조회 |
+| CBTRN01C | 〃 | 바이트 보존(`trn-bytes`) | SYSOUT 46줄·rc 일치 — UTF-8·EUC-KR 한글, 음수 금액(-123.45, -0.00), 제어 바이트(0x00 포함), 숫자가 아닌·공백 계좌번호 |
+| CBTRN01C | 〃 | 고객 파일 없음(`MISSING=CUSTFILE`) | SYSOUT 4줄·rc 16 일치 — 상태 35, ABEND 경로 |
+
+CardDemo 원본 데이터는 모든 키 조회가 성공해 실패 경로를 지나지 않는다. 그래서 `harness/make_trn_edge.py`로 없는 카드·공백 카드·계좌 없는 교차참조·삭제된 계좌를 넣은 경계 데이터를 따로 만들었다.
+`trn-*` 데이터셋은 AI 검토(Claude)가 짚은 빈틈을 확인하려고 `harness/make_trn_cases.py`로 만들었다. `trn-bytes`에서 실제 불일치가 하나 나왔다:
+숫자가 아닌 바이트가 든 `PIC 9(11)`(`0000ABC1234`)을 GnuCOBOL은 바이트 그대로 옮기고 출력하는데(단, 출력 때 `B`는 공백) 런타임은 숫자로 정규화했다.
+`harness/probes/PROBENUMB.cbl`로 0~255 모든 바이트의 MOVE·DISPLAY 동작을 실측해 런타임(`ZonedField`, `Cob.move`)에 반영했고, 이후 12개 실행 비교를 모두 다시 돌려 일치를 확인했다.
+범용 하네스로 CBACT04C도 다시 돌려 CardDemo·경계 데이터 모두 SYSOUT·TRANSACT·ACCTFILE·rc 일치를 확인했다.
+
+## 실행 방법 (Git Bash)
+
+필요: Java 21, Docker Desktop, Python 3. Maven/Gradle은 쓰지 않는다.
+스크립트는 bash용이다. **이 폴더(`C:\workspace\cobol2java-poc`)에서** Git Bash로 실행한다. PowerShell에서는 `& "C:\Program Files\Git\bin\bash.exe" ./scripts/test.sh`처럼 Git Bash를 불러 실행한다.
+
+```bash
+# 1) 빌드
+./scripts/build.sh
+
+# 2) 단위·통합 테스트 (Docker 불필요, 골든 파일과 비교)
+./scripts/test.sh
+
+# 2-1) 전환 콘솔 (화면): http://127.0.0.1:8790/
+#   --seed-accounts: 처음 실행 때 역할별 계정 6개 생성 (dy.kim 개발자, jh.park 검토자, yj.choi 승인자, mh.jung 보안관리자 등)
+./scripts/console.sh --seed-accounts
+
+# 3) 원본 COBOL과 실제 실행 비교 (Docker 필요, 처음 한 번 이미지 빌드)
+docker build -t c2j-gnucobol:3 docker
+./scripts/equivalence.sh carddemo vendor/carddemo/app/data/ASCII
+python harness/make_edge_dataset.py vendor/carddemo/app/data/ASCII test-data/edge
+./scripts/equivalence.sh edge test-data/edge
+#   → out/verify/CBACT04C/<이름>/report.md  (equivalence.sh는 verify.sh CBACT04C의 줄임)
+
+# 3-1) 범용 검증: 프로그램 이름만 바꿔 실행 (파일 구성은 소스의 SELECT/FD/OPEN에서 자동으로 읽음)
+./scripts/verify.sh CBTRN01C carddemo vendor/carddemo/app/data/ASCII
+python harness/make_trn_edge.py vendor/carddemo/app/data/ASCII test-data/edge-trn
+./scripts/verify.sh CBTRN01C edge test-data/edge-trn
+#   → out/verify/<프로그램>/<이름>/report.md  (입력 폴더에 없는 파일은 CardDemo 원본 데이터 사용)
+
+# 4) 인벤토리 분석
+java -cp build/converter c2j.conv.Main inventory \
+  --src vendor/carddemo/app/cbl/CB*.cbl vendor/carddemo/app/cbl/CB*.CBL \
+  --copy vendor/carddemo/app/cpy --out out/inventory.md
+
+# 5) 변환만 하기
+java -cp build/converter c2j.conv.Main convert \
+  --src vendor/carddemo/app/cbl/CBACT04C.cbl --copy vendor/carddemo/app/cpy \
+  --out out/java --package carddemo.batch
+```
+
+변환된 프로그램 단독 실행: 파일은 JCL DD 이름과 같은 환경변수로 넘긴다 (`DD_TCATBALF=...`), PARM은 `--parm 2022071800`.
+
+## AI 검토 (Claude)
+
+코드 비교 화면의 **AI 검토** 버튼. 변환된 프로그램은 "동작이 달라질 수 있는 지점·코드 다듬기·추가할 검증 데이터"를,
+막힌 프로그램은 "막는 구문별 해설·처리 방법·변환기 보완 순서"를 Claude가 정리한다. 응답 속 `COBOL 172행`, `Java 287행`을 누르면 해당 줄로 이동한다.
+
+- 키: `ANTHROPIC_API_KEY` 환경변수(없으면 패널이 설정 방법을 안내하고 호출하지 않음). `ANTHROPIC_BASE_URL`이 있으면 그 주소로 보낸다.
+- 모델: Claude Opus 5.5(기본), Claude Sonnet 5.5. 적응형 사고·effort `high`, 스트리밍, 거절 시 서버 측 대체 모델(`fallbacks: "default"`).
+- 결과는 `out/assist/<프로그램>/<review|blockers>.json`에 저장해 다시 열 때 재호출하지 않는다. 소스가 바뀌면 "검토 뒤에 소스가 바뀌었습니다"로 표시.
+- 전송 범위: 해당 프로그램의 COBOL 원본, 사용 카피북, (있으면) 변환 Java.
+- 전송은 AI 정책을 따른다. 기본은 차단이고, 보안관리자가 허용 모드·허용 호스트·모델·하루 한도를 정한다. 보내기 전에 파일 목록과 SHA-256을 보여 주고, 보낸 기록은 `AI_SENT`로 감사 기록에 남는다.
+- AI 의견은 참고용이다. 반영한 코드는 동등성 검증을 다시 통과해야 한다.
+- 구현: 의존성 없는 프로젝트라 공식 Java SDK 대신 JDK `java.net.http`로 Messages API(`/v1/messages`, `anthropic-version: 2026-10-21`)를 직접 호출한다.
+
+## 폴더
+
+| 경로 | 내용 |
+|---|---|
+| `converter/` | `Lexer`(고정 형식·COPY), `Parser`(AST·데이터 배치), `JavaGenerator`, `Inventory`, CLI `Main` (`inventory`·`convert`·`files`) |
+| `runtime/` | `ZonedField`·`BinaryField`·`PackedField`, `Cob`(MOVE·비교·DISPLAY·STRING·CURRENT-DATE), `SequentialFile`·`LineSequentialFile`·`IndexedFile`, `tools.Repro`(REPRO 대응 적재) |
+| `harness/` | `Compare`(바이트 비교 리포트), 원본 쪽 보조 COBOL(`RUNPARM` PARM 드라이버, `LOADKSDS`·`UNLDACCT`), 파일 명세로 적재·내림 COBOL을 만드는 `gen_ksds_utils.py`, `to_fixed.py`, 경계 데이터 생성기 3개, `CEE3ABD` 스텁, GnuCOBOL 동작 실측 프로브(`probes/`) |
+| `console/` | 전환 콘솔: `c2j.console.Server`(JDK 내장 HTTP, 127.0.0.1 전용)·`Workspace`(분석·검증 기록 읽기), `ClaudeClient`·`Assistant`(AI 검토), `web/` 화면, `design/` 근거·검수 기록 |
+| `tests/` | JUnit 테스트 (`AssistantTest`: Claude 연동을 같은 SSE 형식의 로컬 가짜 엔드포인트로 확인) |
+| `test-data/` | 경계 데이터(`edge/`: CBACT04C, `edge-trn/`: CBTRN01C·CBACT03C), 원본 COBOL 실행으로 만든 골든 산출물 |
+| `docker/` | GnuCOBOL 3.1.2 + libfaketime 이미지 |
+| `vendor/` | CardDemo 소스(Apache-2.0, 커밋 59cc6c2), JUnit 콘솔 jar |
+
+## 주요 판단과 가정
+
+- **원본 실행 기준은 GnuCOBOL**이다. 메인프레임(IBM Enterprise COBOL)이 없어서다. 데이터가 EBCDIC 오버펀치 부호(`{`, `}` 등)를 쓰므로 `-fsign=EBCDIC`로 맞췄다.
+  IBM 고유 동작(부호 nibble 선택, 중간 결과 자릿수 규칙)과 다를 수 있으며, 실제 고객 적용 전에는 메인프레임 실행 결과로 다시 맞춰야 한다.
+- GnuCOBOL 동작은 프로브 프로그램(`harness/probes/PROBE*.cbl`)으로 직접 확인해 런타임에 반영했다. 예: 부호 있는 DISPLAY 숫자를 **읽기만 해도** 부호 바이트가 `0`→`{`로 바뀌는 동작까지 재현한다.
+- `FUNCTION CURRENT-DATE` 때문에 결과가 실행 시각에 따라 달라지므로 원본은 libfaketime, 변환본은 `C2J_FIXED_TIME`으로 같은 시각(2026-12-05 09:30:15 UTC)에 고정했다. 출력은 마스킹 없이 전부 비교한다.
+- 인덱스 파일(VSAM KSDS)은 Java에서 "주 키 순 고정 길이 레코드 파일"로 저장한다. 원본 쪽은 BDB 인덱스 파일에 적재 후 같은 형식으로 내려 비교한다.
+- 변환은 **원본 동작을 그대로 보존**한다. 원본 버그도 보존된다. 예: CBACT04C는 마지막 계좌의 이자 거래는 쓰지만 계좌 잔액에는 반영하지 않는다(경계 데이터의 계좌 50: 이자 6,216.73 기록, 잔액 492.00 그대로). 원본과 변환본 모두 같다. 고칠지는 별도 결정 사항이다.
+
+## 아직 안 된 것 / 확인하지 못한 것
+
+- 실행으로 동등성을 확인한 프로그램은 인벤토리의 "변환 가능" 5개다. 나머지 7개는 미지원 구문 때문에 변환 자체가 막혀 있다.
+- 읽기 전용 4개는 화면 출력(SYSOUT)과 종료 코드만 비교했다. 쓰는 파일이 없기 때문이다. CBACT02C·CBCUS01C는 CardDemo 원본 데이터로만 확인했다(키 순 전체 출력이라 분기가 거의 없다).
+- CBTRN01C의 TRANFILE은 CardDemo에 ASCII 데이터가 없어 빈 파일로 열었다. 프로그램이 이 파일을 열고 닫기만 해서 결과에 영향은 없다.
+- 오류 경로(파일 없음 → `CEE3ABD`)는 CBTRN01C 한 가지(고객 파일 없음)만 비교했다. GnuCOBOL에는 `CEE3ABD`가 없어 하네스 스텁(`harness/cobol/CEE3ABD.cbl`)으로 "반환 코드 16"에 맞췄다. 메인프레임의 실제 ABEND(U999, 덤프)와는 다르다.
+- 숫자가 아닌 바이트가 든 숫자 필드는 GnuCOBOL 동작(실측)에 맞췄다. IBM Enterprise COBOL은 NUMPROC 옵션에 따라 다를 수 있다. 숫자 필드 안 NUL(0x00) 바이트의 DISPLAY(GnuCOBOL은 출력이 잘림)는 맞추지 않았다.
+- 미지원: GO TO·ALTER, OCCURS 표 참조, 편집 PIC, `ALL` 리터럴, `RETURN-CODE`·`LENGTH OF`, `FUNCTION` 중 CURRENT-DATE 외, SIZE ERROR, SORT, CICS·DB2. 많이 나온 순서는 `out/inventory.md`에 있다.
+- 성능, 대용량 데이터(인덱스 파일을 메모리에 전부 올림), 동시성은 다루지 않았다.
+- AI 검토(Claude)는 의견만 낸다. 제안을 코드에 자동 반영하는 단계는 아직 없다. 실제 호출로 확인한 것은 CBTRN01C 전체 검토 1회(Opus 5.5, 약 100초)와 짧은 연결 확인 호출이다.
