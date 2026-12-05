@@ -2,13 +2,23 @@
 (function () {
   'use strict';
   const { esc, n, icon } = App;
-  const state = { status: 'all', q: '', sort: 'id', dir: 1 };
+  const FILTER_KEYS = ['approval', 'org', 'feature', 'size'];
+  const FILTER_LABEL = { approval: '승인 상태', org: '파일', feature: '막는 구문', size: '규모' };
+  const SORTS = ['id', 'lines', 'statements', 'blockers'];
+  const state = { status: 'all', q: '', sort: 'id', dir: 1, f: { approval: [], org: [], feature: [], size: [] } };
   const TABS = [
     ['all', '전체'], ['verified', '동등성 확인'], ['unverified', '검증 전'], ['mismatch', '불일치'], ['blocked', '보완 필요'],
   ];
 
   App.views.inventory = async (main, params, query, alive) => {
     main.innerHTML = App.skeleton(8);
+    // 주소의 조건으로 시작한다 (#/?status=blocked&feature=OCCURS,GO&sort=-lines)
+    state.status = TABS.some((t) => t[0] === query.status) ? query.status : 'all';
+    state.q = query.q || '';
+    const sq = query.sort || 'id';
+    state.sort = SORTS.includes(sq.replace(/^-/, '')) ? sq.replace(/^-/, '') : 'id';
+    state.dir = sq.startsWith('-') ? -1 : 1;
+    FILTER_KEYS.forEach((k) => (state.f[k] = query[k] ? query[k].split(',').filter(Boolean) : []));
     const [d, ap] = await Promise.all([App.overview(true), App.api('/api/approvals')]);
     if (!alive()) return;
     App.refreshTurn(ap);
@@ -49,7 +59,8 @@
           <div class="toolbar" style="padding-bottom:0"><div class="tabs" role="tablist" aria-label="상태">
             ${TABS.map(([k, l]) => `<button class="tab" role="tab" type="button" data-tab="${k}" aria-selected="${state.status === k}">${l}<span class="cnt">${k === 'all' ? progs.length : count(k)}</span></button>`).join('')}
           </div></div>
-          <div class="table-wrap"><table class="t" id="progTable"></table></div>
+          <div class="fbar" id="progFilters" role="group" aria-label="열 필터"></div>
+          <div class="table-wrap"><table class="t bordered" id="progTable"></table></div>
           <div class="t-foot" id="progFoot"></div>
         </section>
 
@@ -93,21 +104,101 @@
         </div>
       </div>`;
 
-    const renderTable = () => {
+    // ── 열 필터 ─────────────────────────────────────────────
+    const featOf = {};
+    // 같은 코드(SYNTAX)에 설명이 여럿이라 설명 문구로 구분한다
+    d.features.forEach((f) => f.programs.forEach((p) => (featOf[p] = featOf[p] || []).push(f.summary)));
+    const orgsOf = (p) => [...new Set((p.files || []).map((f) => orgLabel(f.organization)))];
+    const sizeOf = (p) => ((p.lines || 0) < 200 ? 's' : (p.lines || 0) < 500 ? 'm' : 'l');
+    const stateLabel = {};
+    ap.items.forEach((x) => (stateLabel[x.state] = x.stateLabel));
+    const keysOf = {
+      approval: (p) => [amap[p.id] ? amap[p.id].state : 'norecord'],
+      org: (p) => (orgsOf(p).length ? orgsOf(p) : ['none']),
+      feature: (p) => (featOf[p.id] && featOf[p.id].length ? featOf[p.id] : ['none']),
+      size: (p) => [sizeOf(p)],
+    };
+    // 승인 상태 none = 요청 전(상태 기계의 시작). 승인 기록 자체가 없으면 norecord
+    const APPROVAL_ORDER = ['none', 'requested', 'reviewed', 'approved', 'rejected', 'invalid', 'blocked', 'norecord'];
+    const valuesOf = (k) => {
+      const seen = new Set();
+      progs.forEach((p) => keysOf[k](p).forEach((v) => seen.add(v)));
+      let order;
+      if (k === 'approval') order = APPROVAL_ORDER.filter((v) => seen.has(v)).concat([...seen].filter((v) => !APPROVAL_ORDER.includes(v)));
+      else if (k === 'feature') order = [...new Set(d.features.map((f) => f.summary))].filter((v) => seen.has(v)).concat(seen.has('none') ? ['none'] : []);
+      else if (k === 'size') order = ['s', 'm', 'l'];
+      else order = [...seen].filter((v) => v !== 'none').sort().concat(seen.has('none') ? ['none'] : []);
+      return order;
+    };
+    const labelOf = (k, v) => {
+      if (k === 'approval') return v === 'norecord' ? '승인 기록 없음' : stateLabel[v] || v;
+      if (v === 'none') return { org: '파일 없음', feature: '막는 구문 없음' }[k];
+      if (k === 'size') return { s: '200줄 미만', m: '200~499줄', l: '500줄 이상' }[v];
+      if (k === 'org') return { KSDS: 'KSDS (인덱스)', 순차: '순차 파일', '줄 순차': '줄 순차 파일' }[v] || v;
+      return v;
+    };
+    const active = () => FILTER_KEYS.filter((k) => state.f[k].length);
+    // except: 해당 열 필터만 빼고 적용 (항목별 개수 계산용)
+    const filterRows = (except, override) => {
       const q = state.q.trim().toLowerCase();
       let rows = progs.filter((p) => state.status === 'all' || p.status === state.status);
-      if (q) {
-        rows = rows.filter((p) => [p.id, p.file, ...(p.copybooks || []), ...(p.files || []).map((f) => f.dd)].join(' ').toLowerCase().includes(q));
-      }
+      if (q) rows = rows.filter((p) => [p.id, p.file, ...(p.copybooks || []), ...(p.files || []).map((f) => f.dd)].join(' ').toLowerCase().includes(q));
+      FILTER_KEYS.forEach((k) => {
+        if (k === except) return;
+        const sel = override && k in override ? override[k] : state.f[k];
+        if (sel.length) rows = rows.filter((p) => keysOf[k](p).some((v) => sel.includes(v)));
+      });
+      return rows;
+    };
+    const summary = (k) => {
+      const sel = state.f[k];
+      if (!sel.length) return '';
+      return sel.length === 1 ? labelOf(k, sel[0]) : `${labelOf(k, sel[0])} 외 ${sel.length - 1}`;
+    };
+
+    // 주소에 상태를 남긴다: 새로 고침·공유해도 같은 목록
+    const syncUrl = () => {
+      const p = new URLSearchParams();
+      if (state.status !== 'all') p.set('status', state.status);
+      if (state.q.trim()) p.set('q', state.q.trim());
+      if (state.sort !== 'id' || state.dir !== 1) p.set('sort', `${state.dir > 0 ? '' : '-'}${state.sort}`);
+      FILTER_KEYS.forEach((k) => { if (state.f[k].length) p.set(k, state.f[k].join(',')); });
+      const qs = p.toString();
+      history.replaceState(null, '', `#/${qs ? `?${qs}` : ''}`);
+    };
+
+    const renderFilterBar = (count) => {
+      const bar = document.getElementById('progFilters');
+      const any = active().length;
+      bar.innerHTML = `${FILTER_KEYS.map((k) => {
+        const on = state.f[k].length > 0;
+        return `<span class="fbtn${on ? ' on' : ''}"><button type="button" class="fbtn-main" data-filter="${k}" aria-haspopup="dialog" aria-expanded="false">${on ? `<span class="fbtn-k">${FILTER_LABEL[k]}</span><span class="fbtn-v">${esc(summary(k))}</span>` : `${FILTER_LABEL[k]}`}${icon('down')}</button>${on ? `<button type="button" class="fbtn-x" data-unfilter="${k}" aria-label="${FILTER_LABEL[k]} 필터 해제">${icon('x')}</button>` : ''}</span>`;
+      }).join('')}
+        ${any ? '<button type="button" class="link-btn" id="clearFilters">필터 초기화</button>' : ''}
+        <span class="fbar-count" aria-live="polite"><b class="num">${n(count)}</b>개 표시${count !== progs.length ? ` <span>/ 전체 ${n(progs.length)}</span>` : ''}</span>`;
+      bar.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => openPop(b)));
+      bar.querySelectorAll('[data-unfilter]').forEach((b) => b.addEventListener('click', () => { state.f[b.dataset.unfilter] = []; renderTable(); focusFilter(b.dataset.unfilter); }));
+      const c = document.getElementById('clearFilters');
+      if (c) c.addEventListener('click', () => { clearFilters(); renderTable(); focusFilter(FILTER_KEYS[0]); });
+    };
+    const focusFilter = (k) => { const b = document.querySelector(`#progFilters [data-filter="${k}"]`); if (b) b.focus(); };
+    const clearFilters = () => FILTER_KEYS.forEach((k) => (state.f[k] = []));
+
+    const renderTable = () => {
+      const rows = filterRows();
       const key = state.sort;
       rows.sort((a, b) => {
         const va = a[key] == null ? -1 : a[key];
         const vb = b[key] == null ? -1 : b[key];
         return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * state.dir;
       });
-      const th = (k, label, cls) => `<th class="sortable ${cls || ''}" data-sort="${k}" aria-sort="${state.sort === k ? (state.dir > 0 ? 'ascending' : 'descending') : 'none'}" tabindex="0">${label}<span class="arrow">${state.sort === k ? (state.dir > 0 ? '▲' : '▼') : '↕'}</span></th>`;
+      const fb = (k) => `<button type="button" class="th-filter" data-filter="${k}" aria-haspopup="dialog" aria-expanded="false" aria-label="${FILTER_LABEL[k]} 필터${state.f[k].length ? ` (${state.f[k].length}개 선택됨)` : ''}" aria-pressed="${state.f[k].length > 0}">${icon('filter')}</button>`;
+      const arrow = (s) => `<span class="arrow">${state.sort === s ? (state.dir > 0 ? '▲' : '▼') : '↕'}</span>`;
+      const aria = (s) => `aria-sort="${state.sort === s ? (state.dir > 0 ? 'ascending' : 'descending') : 'none'}"`;
+      // 정렬·필터가 함께 있는 머리글: 정렬은 글자 버튼, 필터는 깔때기 버튼
+      const th = (s, label, cls, k) => `<th class="${cls || ''}${k && state.f[k].length ? ' filtered' : ''}" ${s ? aria(s) : ''}><span class="th-in">${s ? `<button type="button" class="th-sort" data-sort="${s}">${label}${arrow(s)}</button>` : `<span>${label}</span>`}${k ? fb(k) : ''}</span></th>`;
       document.getElementById('progTable').innerHTML = `
-        <thead><tr>${th('id', '프로그램')}<th>상태</th><th>승인 상태</th>${th('lines', '코드 줄', 'r hide-sm')}${th('statements', '문장', 'r hide-sm')}<th class="hide-sm">파일</th>${th('blockers', '막는 구문', 'r')}<th class="hide-sm">바로가기</th></tr></thead>
+        <thead><tr>${th('id', '프로그램')}${th(null, '상태')}${th(null, '승인 상태', '', 'approval')}${th('lines', '코드 줄', 'r hide-sm', 'size')}${th('statements', '문장', 'r hide-sm')}${th(null, '파일', 'hide-sm', 'org')}${th('blockers', '막는 구문', 'r', 'feature')}${th(null, '바로가기', 'hide-sm')}</tr></thead>
         <tbody>${rows.length ? rows.map((p) => `
           <tr${amap[p.id] && amap[p.id].myTurn ? ' class="my-turn"' : ''}>
             <td><a class="prog" href="#/programs/${esc(p.id)}">${esc(p.id)}</a><span class="sub">${esc(p.file)}</span></td>
@@ -118,12 +209,126 @@
             <td class="hide-sm nowrap" title="${esc((p.files || []).map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${(p.files || []).length ? `<span class="num">${(p.files || []).length}</span>개<span class="sub">${esc(orgSummary(p.files))}</span>` : '—'}</td>
             <td class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
             <td class="hide-sm"><span class="row-actions"><a href="#/programs/${esc(p.id)}">코드 비교</a>${amap[p.id] && amap[p.id].state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인</a>` : ''}${amap[p.id] && amap[p.id].state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적</a>` : ''}${p.runs ? `<a href="#/runs?program=${esc(p.id)}">검증 ${n(p.runs)}회</a>` : '<span style="color:var(--text-3)">미검증</span>'}</span></td>
-          </tr>`).join('') : `<tr><td colspan="8"><div class="empty">${icon('search')}<h3>조건에 맞는 프로그램이 없습니다</h3><p>검색어나 상태 필터를 바꿔 보세요.</p><button class="btn sm" type="button" id="resetFilter">필터 초기화</button></div></td></tr>`}
+          </tr>`).join('') : `<tr><td colspan="8"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>
+            <p>${[state.status !== 'all' ? `상태 ‘${TABS.find((t) => t[0] === state.status)[1]}’` : '', state.q.trim() ? `검색어 ‘${esc(state.q.trim())}’` : '', ...active().map((k) => `${FILTER_LABEL[k]} ‘${esc(summary(k))}’`)].filter(Boolean).join(', ')} 조건을 모두 만족하는 프로그램이 없습니다.</p>
+            <button class="btn sm" type="button" id="resetFilter">조건 모두 지우기</button></div></td></tr>`}
         </tbody>`;
       document.getElementById('progFoot').innerHTML = `<span>${n(rows.length)}개 표시 / 전체 ${n(progs.length)}개</span><span>원본 기준 GnuCOBOL 3.1.2 · 실행 비교는 동등성 검증 메뉴</span>`;
       const reset = document.getElementById('resetFilter');
-      if (reset) reset.addEventListener('click', () => { state.q = ''; state.status = 'all'; document.getElementById('q').value = ''; syncTabs(); renderTable(); });
+      if (reset) reset.addEventListener('click', () => { state.q = ''; state.status = 'all'; clearFilters(); document.getElementById('q').value = ''; syncTabs(); renderTable(); });
+      renderFilterBar(rows.length);
+      syncUrl();
     };
+
+    // ── 필터 팝오버(넓은 화면) / 아래에서 올라오는 시트(좁은 화면) ──
+    let pop = null;
+    let popBtn = null;
+    const closePop = (focusBack) => {
+      if (!pop) return;
+      pop.remove();
+      const bd = document.querySelector('.fsheet-bd');
+      if (bd) bd.remove();
+      document.removeEventListener('mousedown', outside, true);
+      window.removeEventListener('resize', place);
+      if (popBtn) popBtn.setAttribute('aria-expanded', 'false');
+      const k = pop.dataset.k;
+      const from = popBtn && popBtn.classList.contains('th-filter') ? 'th' : 'bar';
+      pop = null; popBtn = null;
+      if (focusBack) {
+        const b = from === 'th' ? document.querySelector(`#progTable [data-filter="${k}"]`) : document.querySelector(`#progFilters [data-filter="${k}"]`);
+        if (b) b.focus();
+      }
+    };
+    function outside(e) { if (pop && !pop.contains(e.target) && !e.target.closest('[data-filter]')) closePop(false); }
+    const sheet = () => window.innerWidth < 768;
+    function place() {
+      if (!pop || !popBtn) return;
+      if (sheet()) { pop.classList.add('sheet'); pop.style.top = ''; pop.style.left = ''; return; }
+      pop.classList.remove('sheet');
+      const r = popBtn.getBoundingClientRect();
+      const w = pop.offsetWidth;
+      const left = popBtn.classList.contains('th-filter') ? r.right - w : r.left;
+      pop.style.top = `${r.bottom + window.scrollY + 6}px`;
+      pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, left + window.scrollX))}px`;
+    }
+    const openPop = (btn) => {
+      const k = btn.dataset.filter;
+      if (pop && pop.dataset.k === k && popBtn === btn) { closePop(true); return; }
+      closePop(false);
+      popBtn = btn;
+      btn.setAttribute('aria-expanded', 'true');
+      const values = valuesOf(k);
+      const picked = new Set(state.f[k]);
+      const base = filterRows(k);
+      const countOf = (v) => base.filter((p) => keysOf[k](p).includes(v)).length;
+      pop = document.createElement('div');
+      pop.className = 'fpop';
+      pop.dataset.k = k;
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', `${FILTER_LABEL[k]} 필터`);
+      const searchable = values.length > 6;
+      pop.innerHTML = `
+        <div class="fpop-head"><span>${FILTER_LABEL[k]}</span><button type="button" class="icon-btn fpop-close" aria-label="닫기">${icon('x')}</button></div>
+        ${searchable ? `<div class="fpop-search"><label class="input">${icon('search')}<input type="search" placeholder="${FILTER_LABEL[k]} 찾기" aria-label="${FILTER_LABEL[k]} 항목 찾기"></label></div>` : ''}
+        <label class="fpop-opt fpop-all"><input type="checkbox" data-all><span>전체 선택</span></label>
+        <div class="fpop-list" role="group" aria-label="${FILTER_LABEL[k]} 항목">${values.map((v) => {
+          const c = countOf(v);
+          return `<label class="fpop-opt${c ? '' : ' zero'}" data-label="${esc(labelOf(k, v).toLowerCase())}"><input type="checkbox" value="${esc(v)}" ${picked.has(v) ? 'checked' : ''}><span class="fpop-name">${esc(labelOf(k, v))}</span><span class="cnt">${n(c)}</span></label>`;
+        }).join('')}<p class="fpop-none" hidden>찾는 항목이 없습니다</p></div>
+        <div class="fpop-foot"><button type="button" class="btn sm" data-act="reset">초기화</button><button type="button" class="btn sm primary" data-act="ok"></button></div>`;
+      if (sheet()) { const bd = document.createElement('div'); bd.className = 'fsheet-bd'; bd.addEventListener('click', () => closePop(true)); document.body.appendChild(bd); }
+      document.body.appendChild(pop);
+      place();
+      const boxes = () => [...pop.querySelectorAll('.fpop-list input')];
+      const visible = () => boxes().filter((i) => !i.closest('.fpop-opt').hidden);
+      const allBox = pop.querySelector('[data-all]');
+      const ok = pop.querySelector('[data-act="ok"]');
+      const sel = () => boxes().filter((i) => i.checked).map((i) => i.value);
+      const refresh = () => {
+        const vis = visible();
+        const on = vis.filter((i) => i.checked).length;
+        allBox.checked = vis.length > 0 && on === vis.length;
+        allBox.indeterminate = on > 0 && on < vis.length;
+        const preview = filterRows(null, { [k]: sel() }).length;
+        ok.textContent = `${n(preview)}개 보기`;
+        ok.disabled = false;
+      };
+      pop.querySelector('.fpop-list').addEventListener('change', refresh);
+      allBox.addEventListener('change', () => { visible().forEach((i) => (i.checked = allBox.checked)); refresh(); });
+      const search = pop.querySelector('.fpop-search input');
+      if (search) search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        let shown = 0;
+        pop.querySelectorAll('.fpop-list .fpop-opt').forEach((o) => { o.hidden = q && !o.dataset.label.includes(q); if (!o.hidden) shown++; });
+        pop.querySelector('.fpop-none').hidden = shown > 0;
+        refresh();
+      });
+      const apply = (vals) => { state.f[k] = vals; closePop(true); renderTable(); };
+      ok.addEventListener('click', () => apply(sel()));
+      pop.querySelector('[data-act="reset"]').addEventListener('click', () => apply([]));
+      pop.querySelector('.fpop-close').addEventListener('click', () => closePop(true));
+      pop.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); closePop(true); return; }
+        if (e.key === 'Enter' && e.target.type === 'checkbox') { e.preventDefault(); ok.click(); return; }
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (e.target.type === 'checkbox' || e.target.type === 'search')) {
+          e.preventDefault();
+          const list = [allBox, ...visible()];
+          const i = list.indexOf(e.target);
+          const next = e.key === 'ArrowDown' ? list[Math.min(list.length - 1, i + 1)] : (i <= 0 && search ? search : list[Math.max(0, i - 1)]);
+          next.focus();
+        }
+        if (e.key === 'Tab') { // 대화상자 안에서만 이동
+          const f = [...pop.querySelectorAll('input:not([hidden]), button')].filter((x) => x.offsetParent !== null);
+          if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+          else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+        }
+      });
+      document.addEventListener('mousedown', outside, true);
+      window.addEventListener('resize', place);
+      refresh();
+      (search || pop.querySelector('.fpop-list input') || ok).focus();
+    };
+
     const syncTabs = () => {
       main.querySelectorAll('[data-tab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === state.status)));
       main.querySelectorAll('[data-queue]').forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.queue === state.status)));
@@ -136,18 +341,23 @@
       document.getElementById('progTitle').scrollIntoView({ block: 'nearest' });
     }));
     const qInput = document.getElementById('q');
-    qInput.addEventListener('input', () => { state.q = qInput.value; renderTable(); });
-    document.getElementById('progTable').addEventListener('click', (e) => sortClick(e.target.closest('th[data-sort]')));
-    document.getElementById('progTable').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortClick(e.target.closest('th[data-sort]')); } });
-    function sortClick(th) {
-      if (!th) return;
-      const k = th.dataset.sort;
+    let qTimer = 0;
+    qInput.addEventListener('input', () => { state.q = qInput.value; clearTimeout(qTimer); qTimer = setTimeout(renderTable, 120); });
+    document.getElementById('progTable').addEventListener('click', (e) => {
+      const fbtn = e.target.closest('[data-filter]');
+      if (fbtn) { openPop(fbtn); return; }
+      const sbtn = e.target.closest('[data-sort]');
+      if (sbtn) sortClick(sbtn.dataset.sort);
+    });
+    function sortClick(k) {
       state.dir = state.sort === k ? -state.dir : (k === 'id' ? 1 : -1);
       state.sort = k;
       renderTable();
-      const again = document.querySelector(`th[data-sort="${k}"]`);
+      const again = document.querySelector(`#progTable [data-sort="${k}"]`);
       if (again) again.focus();
     }
+    window.addEventListener('hashchange', () => closePop(false), { once: true });
+
     document.getElementById('reload').addEventListener('click', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;

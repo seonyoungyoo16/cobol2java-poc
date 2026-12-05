@@ -59,6 +59,8 @@ CardDemo 원본 데이터는 모든 키 조회가 성공해 실패 경로를 지
 # 2) 단위·통합 테스트 (Docker 불필요, 골든 파일과 비교)
 ./scripts/test.sh
 
+# 2-0) 화면 동작 테스트 (Playwright + Chromium 필요, 서버를 18795 포트로 따로 띄움)
+#   PW_PATH=<playwright-core 폴더> CHROME=<chromium 실행 파일> ./scripts/e2e.sh
 # 2-1) 전환 콘솔 (화면): http://127.0.0.1:8790/
 #   --seed-accounts: 처음 실행 때 역할별 계정 6개 생성 (dy.kim 개발자, jh.park 검토자, yj.choi 승인자, mh.jung 보안관리자 등)
 ./scripts/console.sh --seed-accounts
