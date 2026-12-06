@@ -111,7 +111,7 @@
     const seedId = hint.some((h) => h.id === lastId) ? lastId : hint.length ? hint[0].id : (lastId || '');
     root.innerHTML = `<div class="login">
       <section class="login-side" aria-hidden="true">
-        <div class="login-brand"><span class="brand-mark"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7"/><path d="M12 10l-5 6 5 6M20 10l5 6-5 6"/></svg></span><b>레거시 전환 콘솔</b></div>
+        <div class="login-brand"><span class="brand-mark">${App.brandMark()}</span><b>${App.BRAND}</b></div>
         <h1>원본과 같다는 것을<br>증명하고, 승인하고, 남깁니다</h1>
         <ul class="login-points">
           <li>${icon('shield')}<span><b>동등성 검증</b>원본 COBOL과 변환 Java의 실행 결과를 바이트 단위로 대조</span></li>
@@ -285,8 +285,8 @@
       shellFor = key;
       root.innerHTML = `<div class="shell">
       <aside class="side" id="side">
-        <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7"/><path d="M12 10l-5 6 5 6M20 10l5 6-5 6"/></svg></span>
-          <span class="brand-text"><b>레거시 전환 콘솔</b><small>COBOL → Java</small></span></a>
+        <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true">${App.brandMark()}</span>
+          <span class="brand-text"><b>${App.BRAND}</b><small>COBOL → Java</small></span></a>
         <div class="project"><span class="project-label">프로젝트</span><span class="project-name" id="projectName">${esc(App.cache.overview ? App.cache.overview.project : '—')}</span></div>
         <nav class="nav" aria-label="주 메뉴" id="nav"></nav>
         <div class="me">
@@ -300,7 +300,7 @@
       </aside>
       <header class="topbar">
         <button class="icon-btn" id="menuBtn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="side">${icon('menu')}</button>
-        <a class="brand brand-sm" href="#/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7"/><path d="M12 10l-5 6 5 6M20 10l5 6-5 6"/></svg></span><b>레거시 전환 콘솔</b></a>
+        <a class="brand brand-sm" href="#/"><span class="brand-mark" aria-hidden="true">${App.brandMark()}</span><b>${App.BRAND}</b></a>
         <span class="sp"></span>${App.avatar(me.name, me.role, true)}
       </header>
       <div class="scrim" id="scrim" hidden></div>

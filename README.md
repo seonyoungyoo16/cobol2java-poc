@@ -1,5 +1,7 @@
 # cobol2java-poc
 
+<img src="console/web/favicon.svg" width="20" height="20" alt=""> **Paritas** — 변환 콘솔의 서비스명. 이름과 시장 조사 근거는 [docs/market-research.md](docs/market-research.md).
+
 배치 COBOL을 **규칙 기반 변환기**로 Java로 바꾸고, 원본과 변환본을 같은 입력으로 실행해 **출력이 바이트 단위로 같은지 자동으로 증명**하는 PoC.
 범위와 인수 기준은 [docs/poc-scope.md](docs/poc-scope.md)에 있다.
 
@@ -25,7 +27,7 @@ COBOL 소스 + COPYBOOK
 | 서브프로그램 CBSTM03B | GO TO·마침표로 닫는 EVALUATE·프로그램 간 CALL 지원 후 변환 가능. CBSTM03A처럼 `CALL 'CBSTM03B'`를 부르는 드라이버(`harness/drivers/DRV03B.cbl`)를 원본·변환본 양쪽에서 실행해 SYSOUT 520줄·rc **바이트 일치** (파일 4개 OPEN·CLOSE, 교차참조 50건 순차 읽기, 고객·계좌 키 읽기 100건, 없는 키 23, 파일 끝 10, 거래 300건 순차 읽기, 모르는 DD·동작) |
 | 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
 | 테스트 | JUnit 97개 통과 (런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동), 화면 e2e 10개 |
-| 전환 콘솔 | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
+| 전환 콘솔 (Paritas) | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
 | 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 6개 → **6개 모두 실행 동등성 확인** |
 
 ### 읽기 전용 배치 4개 (2026-12-05)

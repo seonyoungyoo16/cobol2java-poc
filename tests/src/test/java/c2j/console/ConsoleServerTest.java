@@ -180,9 +180,21 @@ class ConsoleServerTest {
         HttpResponse<String> index = get("/");
         assertEquals(200, index.statusCode());
         assertTrue(index.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
-        assertTrue(index.body().contains("레거시 전환 콘솔"));
+        assertTrue(index.body().contains("<title>Paritas</title>"));
         for (String f : List.of("/core.js", "/inventory.js", "/code.js", "/runs.js", "/ai.js", "/app.css", "/gov.js", "/approvals.js", "/admin.js", "/gov.css")) {
             assertEquals(200, get(f).statusCode(), f);
         }
+        // 파비콘이 없으면 브라우저 콘솔에 404 가 남는다: index.html 이 가리키는 아이콘 파일이 모두 맞는 형식으로 나와야 한다
+        for (String[] f : List.of(new String[]{"/favicon.ico", "image/x-icon"}, new String[]{"/favicon.svg", "image/svg+xml"},
+                new String[]{"/apple-touch-icon.png", "image/png"})) {
+            assertTrue(index.body().contains("href=\"" + f[0] + "\""), f[0] + " linked from index.html");
+            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + f[0])).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, r.statusCode(), f[0]);
+            assertEquals(f[1], r.headers().firstValue("Content-Type").orElse(""), f[0]);
+            assertTrue(r.body().length > 100, f[0]);
+        }
+        byte[] ico = Files.readAllBytes(Path.of("console/web/favicon.ico"));
+        assertEquals(3, (ico[4] & 0xff) | (ico[5] & 0xff) << 8, "favicon.ico holds 16, 32 and 48 px images");
     }
 }

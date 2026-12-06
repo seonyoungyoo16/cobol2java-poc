@@ -396,7 +396,7 @@ public final class Server {
 
     private static final Map<String, String> TYPES = Map.of(
             "html", "text/html; charset=utf-8", "css", "text/css; charset=utf-8",
-            "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "ico", "image/x-icon");
+            "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "ico", "image/x-icon", "png", "image/png");
 
     private void staticFile(HttpExchange ex) throws IOException {
         try (ex) {
