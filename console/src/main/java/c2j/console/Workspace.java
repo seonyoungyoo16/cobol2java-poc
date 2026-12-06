@@ -1,6 +1,8 @@
 package c2j.console;
 
+import c2j.conv.Catalog;
 import c2j.conv.CobolProgramModel;
+import c2j.conv.DepGraph;
 import c2j.conv.Inventory;
 import c2j.conv.JavaGenerator;
 import c2j.conv.Lexer;
@@ -43,6 +45,14 @@ public final class Workspace {
     private final List<Path> copyDirs;
     private final Path runsDir;
     private Map<String, Analysis> programs = Map.of();
+    private Catalog catalog = Catalog.empty();
+    private Path catalogFile;
+    private GraphScope graphScope;
+    private DepGraph graph;
+
+    /** 의존성 지도 범위: COBOL·JCL·카피북 경로. 없으면 콘솔 소스와 카피북 폴더만 본다. */
+    public record GraphScope(List<Path> cobol, List<Path> jcl, List<Path> copy) {
+    }
 
     record Analysis(Path file, Inventory.Entry entry, JavaGenerator.Result java) {
     }
@@ -55,8 +65,30 @@ public final class Workspace {
         reload();
     }
 
+    /** 한글 설명 카탈로그(console/catalog.ko.tsv)를 쓴다. */
+    public synchronized Workspace withCatalog(Path file) throws IOException {
+        this.catalogFile = file;
+        this.catalog = Catalog.load(file);
+        this.graph = null;
+        return this;
+    }
+
+    public synchronized Workspace withGraphScope(GraphScope scope) {
+        this.graphScope = scope;
+        this.graph = null;
+        return this;
+    }
+
     /** 소스를 다시 분석한다. */
     public synchronized void reload() {
+        graph = null;
+        if (catalogFile != null) {
+            try {
+                catalog = Catalog.load(catalogFile);
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
         Map<String, Analysis> m = new LinkedHashMap<>();
         for (Path f : sourceFiles()) {
             Inventory.Entry e = Inventory.analyze(f, copyDirs);
@@ -108,6 +140,7 @@ public final class Workspace {
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("id", en.getKey());
             p.put("file", e.file());
+            describe(p, en.getKey(), en.getValue().file());
             if (m == null) {
                 p.put("status", "parse-failed");
                 p.put("error", e.fatal());
@@ -177,6 +210,52 @@ public final class Workspace {
         out.put("programs", list);
         out.put("features", feat);
         return out;
+    }
+
+    /** 업무 기능(한글 이름)·설명. 카탈로그에 없으면 소스 머리 주석(Function:) 원문. */
+    private void describe(Map<String, Object> p, String id, Path file) {
+        Catalog.Entry c = catalog.get("PROGRAM", id);
+        String origin = null;
+        try {
+            origin = Catalog.headerFunction(Files.readAllLines(file, StandardCharsets.ISO_8859_1));
+        } catch (IOException e) {
+            // 머리 주석을 못 읽으면 원문 설명 없이 둔다
+        }
+        p.put("title", c == null ? null : c.title());
+        p.put("summary", c != null && !c.summary().isEmpty() ? c.summary() : origin);
+        p.put("origin", origin);
+    }
+
+    // ---------------------------------------------------------------- 의존성 지도
+
+    /** 의존성 그래프 (docs/spec/dependency-graph.md). 소스를 다시 분석하면 새로 만든다. */
+    public synchronized DepGraph graph() throws IOException {
+        if (graph == null) {
+            GraphScope sc = graphScope != null ? graphScope : new GraphScope(sources, List.of(), copyDirs);
+            graph = DepGraph.build(sc.cobol(), sc.jcl(), sc.copy(), catalog);
+        }
+        return graph;
+    }
+
+    /** 화면용 그래프: 콘솔에서 변환·검증하는 프로그램에는 인벤토리 상태를 붙인다. */
+    @SuppressWarnings("unchecked")
+    public synchronized Map<String, Object> graphView() throws IOException {
+        Map<String, Object> g = graph().toMap();
+        Map<String, String> status = new LinkedHashMap<>();
+        for (Map<String, Object> p : (List<Map<String, Object>>) overview().get("programs")) {
+            status.put((String) p.get("id"), (String) p.get("status"));
+        }
+        for (Map<String, Object> n : (List<Map<String, Object>>) g.get("nodes")) {
+            String st = "PROGRAM".equals(n.get("kind")) ? status.get((String) n.get("name")) : null;
+            if (st != null) {
+                n.put("status", st);
+            }
+        }
+        for (Map<String, Object> w : (List<Map<String, Object>>) ((Map<String, Object>) g.get("analysis")).get("waves")) {
+            w.put("status", status.get((String) w.get("program")));
+        }
+        g.put("project", projectName);
+        return g;
     }
 
     private static List<Map<String, Object>> fileList(CobolProgramModel m) {
@@ -266,6 +345,7 @@ public final class Workspace {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
         out.put("file", e.file());
+        describe(out, id, a.file());
         String cobol = displayText(Files.readAllBytes(a.file()));
         out.put("cobol", Arrays.asList(cobol.replace("\r", "").split("\n", -1)));
         if (cobol.endsWith("\n")) {

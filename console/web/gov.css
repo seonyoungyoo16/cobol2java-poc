@@ -161,7 +161,15 @@ pre.json { margin: 0; background: var(--head); border: 1px solid var(--line-soft
 .grid-main.wide-side { grid-template-columns: minmax(0, 1fr) minmax(360px, 34%); }
 .who { display: flex; gap: 10px; align-items: center; }
 .who b { display: block; font-weight: 600; }
+/* 사용자 표는 열이 많아 1500px 아래에서는 권한 표를 아래로 내려 작업 버튼이 가려지지 않게 한다 */
+@media (max-width: 1500px) { .grid-main.users-grid { grid-template-columns: minmax(0, 1fr); } }
 .perm th.c, .perm td.c { text-align: center; width: 52px; }
+
+/* ---------- 표 칸: 한 칸에 값 하나. 긴 값은 말줄임, 전체는 title ---------- */
+.t td.ell { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1500px) { .t .hide-lg { display: none; } }
+/* 화면에는 안 보이고 읽기 프로그램만 읽는 머리글. absolute 를 쓰면 가로 스크롤 표 밖으로 빠져나와 페이지가 넓어진다 */
+.vh { display: inline-block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; vertical-align: bottom; }
 .perm .yes .i { color: var(--ok); stroke-width: 3; }
 .perm .no { color: var(--text-3); }
 .perm td:first-child { font-size: 13px; }

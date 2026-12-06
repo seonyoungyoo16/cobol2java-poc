@@ -129,6 +129,7 @@
   // ---------- 라우터 ----------
   const routes = [
     [/^#?\/?$/, 'inventory', [], 'inventory'],
+    [/^#\/graph\/?$/, 'graph', [], 'graph'],
     [/^#\/programs\/?$/, 'code', [], 'programs'],
     [/^#\/programs\/([A-Za-z0-9_-]+)$/, 'code', ['id'], 'programs'],
     [/^#\/runs\/?$/, 'runs', [], 'runs'],
