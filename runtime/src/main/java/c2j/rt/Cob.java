@@ -308,7 +308,54 @@ public final class Cob {
 
     // ---------------------------------------------------------------- CALL
 
-    /** 외부 프로그램 호출. PoC에서는 LE 서비스 CEE3ABD(비정상 종료)만 지원한다. */
+    /** 실행 단위에 올라온 피호출 프로그램 (프로그램 이름 → 인스턴스). */
+    private static final java.util.Map<String, CobolProgram> RUN_UNIT = new java.util.HashMap<>();
+
+    /** 피호출 프로그램을 직접 등록한다 (테스트·다른 패키지의 프로그램). */
+    public static void register(String program, CobolProgram instance) {
+        RUN_UNIT.put(program, instance);
+    }
+
+    /** 실행 단위를 비운다 (CANCEL 전체에 해당, 테스트용). */
+    public static void resetRunUnit() {
+        RUN_UNIT.clear();
+    }
+
+    /**
+     * 피호출 프로그램을 찾는다: 등록된 인스턴스, 없으면 호출자와 같은 패키지의 변환 클래스
+     * (프로그램 이름 CBSTM03B → 클래스 Cbstm03b, 변환기의 이름 규칙과 같다).
+     */
+    static CobolProgram subprogram(String program, Class<?> caller) {
+        CobolProgram p = RUN_UNIT.get(program);
+        if (p != null) {
+            return p;
+        }
+        String cls = caller.getPackageName() + "." + className(program);
+        try {
+            p = (CobolProgram) Class.forName(cls, true, caller.getClassLoader()).getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | ClassCastException e) {
+            throw new CobolRuntimeException("CALL '" + program + "' is not available (" + cls + ")");
+        }
+        RUN_UNIT.put(program, p);
+        return p;
+    }
+
+    /** 변환기 JavaGenerator.upperCamel 과 같은 규칙. */
+    static String className(String program) {
+        StringBuilder sb = new StringBuilder();
+        for (String part : program.toLowerCase(java.util.Locale.ROOT).split("[-_]+")) {
+            if (!part.isEmpty()) {
+                sb.append(sb.isEmpty() ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
+            }
+        }
+        String s = sb.toString();
+        if (s.isEmpty() || Character.isDigit(s.charAt(0))) {
+            s = "p" + s;
+        }
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** LE 서비스 호출. CEE3ABD(비정상 종료)만 지원한다. 변환 프로그램 사이의 CALL 은 CobolProgram.callProgram. */
     public static void call(String program, Field... args) {
         if (program.equals("CEE3ABD")) {
             int code = args.length > 0 && args[0] instanceof NumericField nf ? nf.get().intValue() : 0;

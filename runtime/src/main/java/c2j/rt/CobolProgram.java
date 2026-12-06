@@ -24,16 +24,96 @@ public abstract class CobolProgram {
         throw new Goback(true);
     }
 
-    /** CALL 'PROG' USING ... 에 해당. */
+    // ── GO TO 가 있는 프로그램: 문단을 번호로 실행한다 ──────────────────────
+
+    /** 문단 수 (GO TO 가 있는 프로그램만 재정의). */
+    protected int paragraphCount() {
+        return 0;
+    }
+
+    /** 번호로 문단 하나를 실행 (GO TO 가 있는 프로그램만 재정의). */
+    protected void paragraph(int index) {
+        throw new IllegalStateException("paragraph " + index + " is not defined");
+    }
+
+    /** GO TO 문단. */
+    protected final void goTo(int index) {
+        throw new GoTo(index);
+    }
+
+    /** GO TO 문단1 문단2 ... DEPENDING ON 값. 값이 1..n 밖이면 아무 일 없이 다음 문장으로 간다. */
+    protected final void goToDepending(int value, int... targets) {
+        if (value >= 1 && value <= targets.length) {
+            throw new GoTo(targets[value - 1]);
+        }
+    }
+
+    /**
+     * PERFORM from THRU to. 문단을 순서대로 실행하고, to 문단이 끝까지 실행되면 돌아온다.
+     * 그 사이 GO TO 가 나오면 대상 문단부터 이어 간다 (범위 밖으로 나가도 PERFORM 은 살아 있고,
+     * 언젠가 to 문단 끝에 닿으면 돌아온다). 가장 안쪽 PERFORM 의 끝만 본다 (GnuCOBOL 과 같음).
+     * 마지막 문단을 지나 절차부 끝에 닿으면 프로그램이 끝난다.
+     */
+    protected final void performRange(int from, int to) {
+        int p = from;
+        while (true) {
+            try {
+                paragraph(p);
+            } catch (GoTo g) {
+                p = g.target;
+                continue;
+            }
+            if (p == to) {
+                return;
+            }
+            if (++p >= paragraphCount()) {
+                goback();
+            }
+        }
+    }
+
+    /** 실행 단위의 첫 프로그램으로 실행한다. GOBACK·STOP RUN 모두 여기서 끝난다. */
     public final void call(Area... args) {
+        try {
+            invoke(args);
+        } catch (Goback g) {
+            // STOP RUN
+        } finally {
+            Cob.out.flush();
+        }
+    }
+
+    /** 다른 프로그램이 부를 때: GOBACK 은 호출자로 돌아가고, STOP RUN 은 실행 단위 전체를 끝내도록 밖으로 던진다. */
+    final void invoke(Area[] args) {
         bindLinkage(args);
         try {
             procedureDivision();
         } catch (Goback g) {
-            // 정상 종료
-        } finally {
-            Cob.out.flush();
+            if (g.stopRun) {
+                throw g;
+            }
         }
+    }
+
+    /**
+     * CALL '프로그램' USING 항목... (BY REFERENCE). 넘기는 항목은 01 레벨이어야 한다.
+     * 피호출 프로그램은 실행 단위에서 한 번만 만들어 WORKING-STORAGE 와 열린 파일이 호출 사이에 유지된다.
+     */
+    protected final void callProgram(String program, Field... args) {
+        if (program.equals("CEE3ABD")) {
+            Cob.call(program, args);
+            return;
+        }
+        CobolProgram sub = Cob.subprogram(program, getClass());
+        Area[] areas = new Area[args.length];
+        for (int i = 0; i < args.length; i++) {
+            Field f = args[i];
+            if (f.offset() != 0 || f.length() != f.area().size()) {
+                throw new CobolRuntimeException("CALL '" + program + "' USING " + f.cobolName + ": only 01-level items can be passed");
+            }
+            areas[i] = f.area();
+        }
+        sub.invoke(areas);
     }
 
     /** LINKAGE 영역을 만들고, parm이 있으면 첫 영역에 [2바이트 길이 + 텍스트]로 채운다. */

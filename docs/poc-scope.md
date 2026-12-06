@@ -29,7 +29,7 @@
 | A6 | 미지원 구문이 있는 프로그램 변환 | 조용히 틀린 코드를 만들지 않고 미지원 목록과 함께 실패 | JUnit, CLI 종료코드 |
 
 ## 이번 범위 밖 (후속)
-- CICS·BMS 화면, DB2 SQL, GO TO·ALTER, OCCURS DEPENDING ON, SORT/MERGE
+- CICS·BMS 화면, DB2 SQL, ALTER(GO TO는 이후 지원), OCCURS DEPENDING ON, SORT/MERGE
 - IBM Enterprise COBOL 고유 동작(부호 nibble C/F 선택 등) — 이번 기준 런타임은 GnuCOBOL
 - 온프레미스 LLM 정제(네이밍·리팩터링), JCL → Spring Batch 변환
 

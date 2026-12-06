@@ -99,10 +99,10 @@ class GeneratorTest {
                 "MAIN-PARA.",
                 "    MOVE 'A' TO E(1)",
                 "    MOVE 1 TO AMT",
-                "    GO TO MAIN-PARA.",
+                "    ALTER MAIN-PARA TO PROCEED TO MAIN-PARA.",
                 "    GOBACK."));
         assertFalse(r.ok());
-        assertTrue(r.errors().stream().anyMatch(e -> e.contains("[GO]")), r.errors().toString());
+        assertTrue(r.errors().stream().anyMatch(e -> e.contains("[ALTER]")), r.errors().toString());
         assertTrue(r.errors().stream().anyMatch(e -> e.contains("[OCCURS]")), r.errors().toString());
         assertTrue(r.errors().stream().anyMatch(e -> e.contains("AMT")), r.errors().toString());
     }
@@ -111,7 +111,7 @@ class GeneratorTest {
     void cliConvertReturnsExitCode2OnUnsupported() throws Exception {
         Path f = dir.resolve("BAD.cbl");
         Files.writeString(f, fixed("IDENTIFICATION DIVISION.", "PROGRAM-ID. BAD.", "PROCEDURE DIVISION.",
-                "P1.", "    GO TO P1."));
+                "P1.", "    ALTER P1 TO PROCEED TO P1."));
         assertEquals(2, Main.convert(f, List.of(dir), dir.resolve("out"), "gen"));
         assertFalse(Files.exists(dir.resolve("out/gen/Bad.java")));
     }
@@ -122,5 +122,25 @@ class GeneratorTest {
         assertEquals("tranCatBal", JavaGenerator.camel("TRAN-CAT-BAL"));
         assertEquals("Cbact04c", JavaGenerator.upperCamel("CBACT04C"));
         assertEquals("\"a\\\"b\\u00ff\"", JavaGenerator.javaString("a\"bÿ"));
+    }
+
+    /**
+     * 같은 COBOL 은 언제나 같은 Java 가 된다. 승인 기록은 변환 Java 의 SHA-256 으로 "현재 변환본으로 검증했는지"를 가리므로,
+     * 생성 순서가 객체 해시에 따라 바뀌면(88 조건 메서드 순서) 검증 실행이 전부 "이전 변환본"으로 빠진다.
+     */
+    @Test
+    void sameSourceAlwaysGeneratesTheSameJava() throws Exception {
+        Path cd = Path.of("vendor/carddemo/app");
+        String first = null;
+        for (int i = 0; i < 8; i++) {
+            Lexer lx = new Lexer(List.of(cd.resolve("cpy")));
+            lx.lexFile(cd.resolve("cbl/CBSTM03B.CBL"));
+            String src = new JavaGenerator(Parser.parse(lx, "CBSTM03B.CBL"), "carddemo.batch").generate().source();
+            if (first == null) {
+                first = src;
+            } else {
+                assertEquals(first, src, "generation " + i + " differs");
+            }
+        }
     }
 }

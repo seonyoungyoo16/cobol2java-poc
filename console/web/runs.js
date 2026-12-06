@@ -9,7 +9,11 @@
     const dd = f.replace(/\.dat$/, '');
     return recLen ? `출력 파일 ${dd} · ${n(recLen)}바이트 레코드` : `출력 파일 ${dd}`;
   };
-  const rerun = (r) => `${r.missing ? `MISSING=${r.missing} ` : ''}./scripts/verify.sh ${r.program} ${r.dataset} ${r.inputDir || '<입력 폴더>'}`;
+  const rerun = (r) => r.driver
+    ? `./scripts/verify-call.sh ${r.driver} ${r.program} ${r.dataset} ${r.inputDir || ''}`.trim()
+    : `${r.missing ? `MISSING=${r.missing} ` : ''}./scripts/verify.sh ${r.program} ${r.dataset} ${r.inputDir || '<입력 폴더>'}`;
+  const javaClass = (id) => id.charAt(0) + id.slice(1).toLowerCase().replace(/[-_]/g, '');
+  const driverName = (path) => path.split('/').pop().replace(/\.[^.]*$/, '').toUpperCase();
 
   // ---------------------------------------------------------------- 목록
   App.views.runs = async (main, params, query, alive) => {
@@ -104,9 +108,10 @@
       <div class="grid-2" style="margin-top:16px">
         <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
           <dl class="kv">
-            <dt>원본 실행</dt><dd>GnuCOBOL 3.1.2 <span class="mono">-fsign=EBCDIC</span> · 인덱스 파일 BDB</dd>
-            <dt>변환본 실행</dt><dd>Java 21 · c2j 런타임 <span class="mono">carddemo.batch.${esc(r.program.charAt(0) + r.program.slice(1).toLowerCase())}</span></dd>
-            <dt>시각 고정</dt><dd class="num">2026-12-05 09:30:15 UTC</dd>
+            <dt>원본 실행</dt><dd>GnuCOBOL 3.1.2 <span class="mono">-fsign=EBCDIC${r.driver ? ' -fassign-clause=external' : ''}</span> · 인덱스 파일 BDB</dd>
+            <dt>변환본 실행</dt><dd>Java 21 · c2j 런타임 <span class="mono">carddemo.batch.${esc(javaClass(r.driver ? driverName(r.driver) : r.program))}</span></dd>
+            ${r.driver ? `<dt>호출 드라이버</dt><dd><span class="mono">${esc(r.driver)}</span> — 원본·변환본 모두 이 드라이버가 <span class="mono">CALL '${esc(r.program)}'</span>로 부름</dd>` : ''}
+            <dt>시각 고정</dt><dd class="num">${r.driver ? '적용 안 함 (시각을 읽지 않는 프로그램)' : '2026-12-05 09:30:15 UTC'}</dd>
             <dt>데이터셋</dt><dd>${esc(App.dataset(r.dataset))}${r.inputDir ? ` <span class="mono" style="color:var(--text-3)">${esc(r.inputDir)}</span>` : ''}</dd>
             <dt>입력 파일</dt><dd>${r.inputs.length ? r.inputs.map((f) => `<span class="mono">${esc(f.name)}</span> <span style="color:var(--text-3)">${App.bytes(f.bytes)}</span>`).join('<br>') : '—'}</dd>
           </dl></div></section>

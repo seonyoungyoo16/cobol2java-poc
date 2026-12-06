@@ -40,7 +40,7 @@ public final class JavaGenerator {
     private final Map<String, String> fileVar = new HashMap<>();
     private final Map<String, String> fdAreaField = new HashMap<>();
     private final Map<String, String> paraMethod = new LinkedHashMap<>();
-    private final Map<DataItem, String> condMethod = new HashMap<>();
+    private final Map<DataItem, String> condMethod = new LinkedHashMap<>(); // 순회 순서 = 생성 순서 (같은 입력이면 같은 Java)
     private final Map<String, String> numConst = new LinkedHashMap<>();
     private final StringBuilder body = new StringBuilder();
     private int indent;
@@ -438,9 +438,31 @@ public final class JavaGenerator {
         line("@Override");
         line("protected void procedureDivision() {");
         indent++;
-        stmts(m.mainBody);
         boolean ends = !m.mainBody.isEmpty() && m.mainBody.get(m.mainBody.size() - 1) instanceof Goback;
-        if (!ends) {
+        if (m.usesGoTo) {
+            // GO TO 가 있으면 문단을 번호로 실행한다: 첫 문단 앞 문장에서 GO TO 하면 그 문단부터 끝까지
+            int last = m.paragraphs.size() - 1;
+            if (m.mainBody.isEmpty()) {
+                if (last >= 0) {
+                    line("performRange(0, " + last + ");");
+                }
+            } else {
+                line("try {");
+                indent++;
+                stmts(m.mainBody);
+                indent--;
+                line("} catch (GoTo g) {");
+                line("    performRange(g.target, " + last + ");");
+                line("    return;");
+                line("}");
+                if (!ends && last >= 0) {
+                    line("performRange(0, " + last + ");");
+                }
+            }
+        } else {
+            stmts(m.mainBody);
+        }
+        if (!ends && !m.usesGoTo) {
             line("// fall through to the following paragraphs in source order");
             for (Paragraph p : m.paragraphs) {
                 line(paraMethod.get(p.name()) + "();");
@@ -449,6 +471,25 @@ public final class JavaGenerator {
         indent--;
         line("}");
         body.append('\n');
+        if (m.usesGoTo) {
+            line("@Override");
+            line("protected int paragraphCount() {");
+            line("    return " + m.paragraphs.size() + ";");
+            line("}");
+            body.append('\n');
+            line("@Override");
+            line("protected void paragraph(int index) {");
+            indent++;
+            line("switch (index) {");
+            for (int i = 0; i < m.paragraphs.size(); i++) {
+                line("    case " + i + " -> " + paraMethod.get(m.paragraphs.get(i).name()) + "();");
+            }
+            line("    default -> super.paragraph(index);");
+            line("}");
+            indent--;
+            line("}");
+            body.append('\n');
+        }
         for (Paragraph p : m.paragraphs) {
             line("/** " + (p.name().equals(p.section()) ? "SECTION " : "") + p.name() + " (" + p.at().where() + ") */");
             line("private void " + paraMethod.get(p.name()) + "() {");
@@ -561,8 +602,9 @@ public final class JavaGenerator {
             case Continue c -> line(";");
             case Exit e -> line("// (paragraph exit)");
             case Goback g -> line(g.stopRun() ? "stopRun();" : "goback();");
+            case GoTo g -> goTo(g);
             case Call c -> {
-                StringBuilder sb = new StringBuilder("Cob.call(").append(operand(c.program()));
+                StringBuilder sb = new StringBuilder("callProgram(").append(operand(c.program()));
                 for (Expr e : c.using()) {
                     if (!(e instanceof Ref)) {
                         err(c.at(), "CALL", "CALL USING literal is not supported");
@@ -657,6 +699,36 @@ public final class JavaGenerator {
         }
     }
 
+    private void goTo(GoTo g) {
+        List<Integer> idx = new ArrayList<>();
+        for (String t : g.targets()) {
+            int i = paragraphIndex(t);
+            if (i < 0) {
+                err(g.at(), "GO", "unknown paragraph " + t);
+                return;
+            }
+            idx.add(i);
+        }
+        if (g.depending() == null) {
+            line("goTo(" + idx.get(0) + "); // GO TO " + g.targets().get(0));
+        } else {
+            StringBuilder sb = new StringBuilder("goToDepending(").append(num(g.depending())).append(".intValue()");
+            for (int i : idx) {
+                sb.append(", ").append(i);
+            }
+            line(sb.append("); // GO TO ").append(String.join(" ", g.targets())).append(" DEPENDING ON").toString());
+        }
+    }
+
+    private int paragraphIndex(String name) {
+        for (int i = 0; i < m.paragraphs.size(); i++) {
+            if (m.paragraphs.get(i).name().equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void perform(Perform p) {
         List<String> calls = new ArrayList<>();
         if (p.procFrom() != null) {
@@ -685,8 +757,14 @@ public final class JavaGenerator {
                     to++;
                 }
             }
-            for (int i = from; i <= to; i++) {
-                calls.add(paraMethod.get(m.paragraphs.get(i).name()) + "();");
+            if (m.usesGoTo) {
+                // 범위 안팎의 GO TO 를 PERFORM 규칙대로 처리하는 실행기
+                calls.add("performRange(" + from + ", " + to + "); // " + p.procFrom()
+                        + (p.procThru() != null ? " THRU " + p.procThru() : ""));
+            } else {
+                for (int i = from; i <= to; i++) {
+                    calls.add(paraMethod.get(m.paragraphs.get(i).name()) + "();");
+                }
             }
         }
         Runnable emitBody = () -> {

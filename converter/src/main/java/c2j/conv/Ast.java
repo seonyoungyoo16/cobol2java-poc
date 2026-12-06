@@ -65,7 +65,7 @@ public final class Ast {
     // ------------------------------------------------------------ 문장
 
     public sealed interface Stmt permits Move, Compute, Arith, If, Perform, Display, Read, Write, Rewrite, Open, Close,
-            StringStmt, Continue, Exit, Goback, Call, Initialize, SetTrue, Evaluate, Unsupported {
+            StringStmt, Continue, Exit, Goback, GoTo, Call, Initialize, SetTrue, Evaluate, Unsupported {
         Token at();
     }
 
@@ -126,6 +126,10 @@ public final class Ast {
     }
 
     public record Exit(Token at) implements Stmt {
+    }
+
+    /** GO TO 문단 / GO TO 문단... DEPENDING ON 값 (depending 이 null 이면 대상은 하나). */
+    public record GoTo(List<String> targets, Expr depending, Token at) implements Stmt {
     }
 
     public record Goback(boolean stopRun, Token at) implements Stmt {

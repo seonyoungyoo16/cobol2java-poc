@@ -709,9 +709,7 @@ public final class Parser {
             case "EXEC":
                 return parseExec(v);
             case "GO":
-                accept("TO");
-                skipStatementTail();
-                return unsupported(v, "GO TO is not supported (needs control-flow restructuring)");
+                return parseGoTo(v);
             case "NEXT":
                 accept("SENTENCE");
                 return unsupported(v, "NEXT SENTENCE is not supported");
@@ -719,6 +717,33 @@ public final class Parser {
                 skipStatementTail();
                 return unsupported(v, v.text() + " is not supported yet");
         }
+    }
+
+    /** GO [TO] 문단 [OF 섹션] / GO [TO] 문단... DEPENDING ON 값. 대상 없는 GO TO(ALTER 용)는 미지원. */
+    private Stmt parseGoTo(Token v) {
+        accept("TO");
+        List<String> targets = new ArrayList<>();
+        while (!atEof() && (peek().kind() == Token.Kind.WORD || peek().kind() == Token.Kind.NUMBER)
+                && !peek().is("DEPENDING") && !VERBS.contains(peek().text()) && !STOP_WORDS.contains(peek().text())) {
+            targets.add(next().text());
+            if (accept("OF") || accept("IN")) {
+                next(); // 섹션 한정: 문단 이름은 프로그램 안에서 유일하다고 본다
+            }
+        }
+        if (targets.isEmpty()) {
+            skipStatementTail();
+            return unsupported(v, "GO TO without a target (set by ALTER) is not supported");
+        }
+        Expr depending = null;
+        if (accept("DEPENDING")) {
+            accept("ON");
+            depending = parseOperand();
+        } else if (targets.size() > 1) {
+            skipStatementTail();
+            return unsupported(v, "GO TO with several targets needs DEPENDING ON");
+        }
+        m.usesGoTo = true;
+        return new GoTo(targets, depending, v);
     }
 
     private Unsupported unsupported(Token v, String reason) {
@@ -1214,7 +1239,11 @@ public final class Parser {
             }
             whens.add(new When(matches, parseStatements()));
         }
-        expect("END-EVALUATE");
+        // END-EVALUATE 가 없으면 마침표(또는 바깥 문장의 ELSE·WHEN·END-x)가 EVALUATE 를 닫는다
+        if (!accept("END-EVALUATE") && peek().kind() != Token.Kind.PERIOD && !atEof()
+                && !(peek().kind() == Token.Kind.WORD && STOP_WORDS.contains(peek().text()))) {
+            throw new ParseError(peek(), "expected END-EVALUATE or . but found " + peek().text());
+        }
         return new Evaluate(subject, whens, other, v);
     }
 

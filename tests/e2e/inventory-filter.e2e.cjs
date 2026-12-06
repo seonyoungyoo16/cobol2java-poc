@@ -38,20 +38,20 @@ const step = async (name, fn) => {
     await page.locator('#progFilters [data-filter="feature"]').click();
     await page.locator('.fpop-search input').fill('해석');
     const shown = await page.locator('.fpop-list .fpop-opt:not([hidden])').count();
-    assert.equal(shown, 4, '해석 실패 계열 4종');
+    assert.equal(shown, 3, '해석 실패 계열 3종 (CBSTM03B 는 마침표 EVALUATE 지원 뒤 변환 가능)');
     await page.locator('.fpop [data-all]').check();
-    assert.equal(await page.locator('.fpop [data-act="ok"]').innerText(), '4개 보기');
+    assert.equal(await page.locator('.fpop [data-act="ok"]').innerText(), '3개 보기');
     await page.locator('.fpop [data-act="ok"]').click();
-    assert.equal(await rows(), 4);
-    assert.deepEqual((await firstCell()).sort(), ['CBIMPORT', 'CBSTM03A', 'CBSTM03B', 'CBTRN02C']);
-    assert.match(await page.locator('#progFilters .fbtn.on').innerText(), /구문 해석 실패 외 3/);
-    assert.equal((await query()).feature.split(',').length, 4);
+    assert.equal(await rows(), 3);
+    assert.deepEqual((await firstCell()).sort(), ['CBIMPORT', 'CBSTM03A', 'CBTRN02C']);
+    assert.match(await page.locator('#progFilters .fbtn.on').innerText(), /구문 해석 실패 외 2/);
+    assert.equal((await query()).feature.split(',').length, 3);
   });
 
   await step('머리글 깔때기 → 규모: 다른 필터를 반영한 항목 개수, 500줄 이상', async () => {
     await page.locator('#progTable [data-filter="size"]').click();
     const counts = await page.locator('.fpop-opt .cnt').allInnerTexts();
-    assert.deepEqual(counts, ['1', '1', '2']);
+    assert.deepEqual(counts, ['0', '1', '2']);
     await page.locator('.fpop-opt', { hasText: '500줄 이상' }).locator('input').check();
     assert.equal(await page.locator('.fpop [data-act="ok"]').innerText(), '2개 보기');
     await page.locator('.fpop [data-act="ok"]').click();
@@ -76,13 +76,13 @@ const step = async (name, fn) => {
     assert.deepEqual(await query(), {});
   });
 
-  await step('승인 상태: 요청 전 5개, 필터 해제 버튼(×)', async () => {
+  await step('승인 상태: 요청 전 6개, 필터 해제 버튼(×)', async () => {
     await page.locator('#progFilters [data-filter="approval"]').click();
     const labels = await page.locator('.fpop-name').allInnerTexts();
     assert.ok(labels.includes('요청 전') && !labels.includes('승인 기록 없음'), labels.join(','));
     await page.locator('.fpop-opt', { hasText: '요청 전' }).locator('input').check();
     await page.locator('.fpop [data-act="ok"]').click();
-    assert.equal(await rows(), 5);
+    assert.equal(await rows(), 6);
     await page.locator('#progFilters [data-unfilter="approval"]').click();
     assert.equal(await rows(), 12);
   });

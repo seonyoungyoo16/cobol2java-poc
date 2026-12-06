@@ -147,8 +147,10 @@ class ParserTest {
                 "END-PARA.",
                 "    GOBACK."));
         assertEquals(2, m.paragraphs.size());
-        assertTrue(m.diagnostics.stream().anyMatch(d -> d.feature().equals("GO")));
+        // GO TO 는 변환 대상이 됐다 (GoToTest). 미지원 INSPECT 는 보고되고 다음 GO TO 도 버려지지 않는다.
+        assertTrue(m.diagnostics.stream().noneMatch(d -> d.feature().equals("GO")));
         assertTrue(m.diagnostics.stream().anyMatch(d -> d.feature().equals("INSPECT")));
+        assertInstanceOf(Ast.GoTo.class, m.paragraphs.get(0).body().get(1));
         assertEquals(1, m.verbCounts.get("GO"));
     }
 }

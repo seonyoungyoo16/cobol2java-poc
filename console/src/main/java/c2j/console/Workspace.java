@@ -447,6 +447,11 @@ public final class Workspace {
         }
         try (Stream<Path> st = Files.walk(src)) {
             List<Path> js = st.filter(f -> f.toString().endsWith(".java")).toList();
+            if (js.size() > 1) {
+                // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램이 함께 있다. 대상 클래스(CBSTM03B → Cbstm03b.java)만 본다.
+                String cls = program.replace("-", "").replace("_", "").toLowerCase(java.util.Locale.ROOT) + ".java";
+                js = js.stream().filter(f -> f.getFileName().toString().toLowerCase(java.util.Locale.ROOT).equals(cls)).toList();
+            }
             return js.size() == 1 ? AuditLog.sha256(Files.readAllBytes(js.get(0))) : null;
         }
     }
@@ -474,6 +479,8 @@ public final class Workspace {
         out.put("inputDir", Files.isRegularFile(dir) ? Files.readString(dir, StandardCharsets.UTF_8).trim() : null);
         Path missing = d.resolve("missing.txt");
         out.put("missing", Files.isRegularFile(missing) ? Files.readString(missing, StandardCharsets.UTF_8).trim() : null);
+        Path driver = d.resolve("driver.txt");
+        out.put("driver", Files.isRegularFile(driver) ? Files.readString(driver, StandardCharsets.UTF_8).trim() : null);
         return out;
     }
 

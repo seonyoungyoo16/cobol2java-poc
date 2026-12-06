@@ -31,6 +31,8 @@ class ConsoleServerTest {
     static Path govDir;
     static Server server;
     static GovKit.User dev;
+    static Workspace ws;
+    static final String NL = "\n";
     static final HttpClient http = HttpClient.newHttpClient();
 
     @BeforeAll
@@ -38,7 +40,14 @@ class ConsoleServerTest {
         makeRun("CBACT02C", "carddemo", "START\nLINE A\nEND\n", "START\nLINE A\nEND\n");
         makeRun("CBTRN01C", "edge", "START\nCOULD NOT\nEND\n", "START\nCOULD N0T\n");
         List<Path> src = List.of(CD.resolve("cbl/CBACT01C.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
-        Workspace ws = new Workspace("CardDemo 배치", src, List.of(CD.resolve("cpy")), runs);
+        makeRun("CBACT02C", "call", "OPEN" + NL, "OPEN" + NL);
+        // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램의 Java 가 함께 남는다
+        Path call = runs.resolve("CBACT02C/call");
+        Files.writeString(call.resolve("driver.txt"), "harness/drivers/DRV02C.cbl" + NL);
+        Files.createDirectories(call.resolve("java/src/carddemo/batch"));
+        Files.writeString(call.resolve("java/src/carddemo/batch/Cbact02c.java"), "class Cbact02c {}");
+        Files.writeString(call.resolve("java/src/carddemo/batch/Drv02c.java"), "class Drv02c {}");
+        ws = new Workspace("CardDemo 배치", src, List.of(CD.resolve("cpy")), runs);
         server = GovKit.server(ws, new Assistant(ws, null, null), GovKit.gov(govDir, java.time.Clock.systemUTC(), null));
         dev = GovKit.login(server.port(), "dy.kim");
     }
@@ -142,6 +151,15 @@ class ConsoleServerTest {
         Map<String, Object> ok = json("/api/runs/CBACT02C/carddemo");
         assertEquals(Boolean.TRUE, ok.get("allSame"));
         assertEquals(1, ((List<Object>) ok.get("files")).size());
+    }
+
+    /** CALL 드라이버 실행: 상세에 드라이버가 나오고, 변환본 해시는 드라이버가 아닌 대상 프로그램 Java 로 계산한다. */
+    @Test
+    void driverRunShowsTheDriverAndHashesTheTargetProgramJava() throws Exception {
+        Map<String, Object> r = json("/api/runs/CBACT02C/call");
+        assertEquals("harness/drivers/DRV02C.cbl", r.get("driver"));
+        assertNull(json("/api/runs/CBACT02C/carddemo").get("driver"));
+        assertEquals(AuditLog.sha256("class Cbact02c {}".getBytes(StandardCharsets.UTF_8)), ws.runJavaSha("CBACT02C", "call"));
     }
 
     @Test

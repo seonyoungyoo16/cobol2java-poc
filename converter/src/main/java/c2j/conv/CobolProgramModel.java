@@ -26,6 +26,8 @@ public final class CobolProgramModel {
     public final Map<String, Integer> verbCounts = new LinkedHashMap<>();
     public final Set<String> calls = new LinkedHashSet<>();
     public boolean hasExecSql;
+    /** GO TO 가 있으면 문단 번호로 실행하는 틀로 생성한다. */
+    public boolean usesGoTo;
     public boolean hasExecCics;
 
     public record Diagnostic(String where, String feature, String message) {
