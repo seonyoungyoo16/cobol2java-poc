@@ -75,14 +75,26 @@ class AiGatewayTest {
     }
 
     List<Map<String, Object>> log() throws Exception {
-        try (var s = Files.list(tmp.resolve("gw-log"))) {
-            Path f = s.findFirst().orElseThrow();
-            return Files.readAllLines(f).stream().map(l -> {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> m = (Map<String, Object>) Json.parse(l);
-                return m;
-            }).toList();
+        return log(1);
+    }
+
+    /** 게이트웨이는 응답을 다 보낸 뒤(걸린 시간 포함) 기록을 쓴다. 클라이언트가 먼저 끝날 수 있어 잠깐 기다린다. */
+    List<Map<String, Object>> log(int atLeast) throws Exception {
+        List<String> lines = List.of();
+        for (int i = 0; i < 100 && lines.size() < atLeast; i++) {
+            try (var s = Files.list(tmp.resolve("gw-log"))) {
+                Path f = s.findFirst().orElse(null);
+                lines = f == null ? List.of() : Files.readAllLines(f);
+            }
+            if (lines.size() < atLeast) {
+                Thread.sleep(50);
+            }
         }
+        return lines.stream().map(l -> {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> m = (Map<String, Object>) Json.parse(l);
+            return m;
+        }).toList();
     }
 
     @Test
@@ -145,6 +157,6 @@ class AiGatewayTest {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(big)).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(413, large.statusCode());
         assertEquals(0, seen.size());
-        assertEquals(3, log().size(), "rejected requests are logged too");
+        assertEquals(3, log(3).size(), "rejected requests are logged too");
     }
 }
