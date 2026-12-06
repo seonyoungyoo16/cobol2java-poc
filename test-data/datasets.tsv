@@ -1,0 +1,8 @@
+# 검증 입력 폴더별 설명. AI 검토 요청의 "검증 기록"에 그대로 붙는다 (콘솔 Assistant 가 읽음).
+# 형식: 입력 폴더(out/verify/<프로그램>/<데이터셋>/input-dir.txt 값)<TAB>설명
+vendor/carddemo/app/data/ASCII	AWS CardDemo 원본 데이터 (CRLF 제거). 모든 키 조회가 성공하는 정상 데이터라 실패 경로는 지나지 않는다.
+test-data/edge	harness/make_edge_dataset.py (CBACT04C용): 음수·0.01·최댓값 근처 잔액, 소수 셋째 자리 이하가 잘리는 이자, 공백 계좌 그룹(DEFAULT 금리 재조회), 이자 0·음수 금리 그룹, 금리 조합 누락, 계좌당 거래 분류 1~3개.
+test-data/edge-trn	harness/make_trn_edge.py: 교차참조에 없는 카드(7건마다 1건), 계좌가 없는 교차참조 카드(11건마다 1건), 삭제된 계좌 00000000020, 카드 번호가 공백인 거래 1건. 키 조회 실패(INVALID KEY, 상태 23) 경로를 지난다.
+test-data/trn-empty	harness/make_trn_cases.py: 일일 거래 0건. 첫 READ 가 바로 EOF(상태 10).
+test-data/trn-one	harness/make_trn_cases.py: 일일 거래 1건. MISSING=CUSTFILE 로 돌린 실행은 고객 파일을 지워 OPEN 상태 35 → CEE3ABD(반환 코드 16) 경로를 지난다.
+test-data/trn-bytes	harness/make_trn_cases.py: UTF-8·EUC-KR 한글, 음수 금액 오버펀치(-123.45, -0.00), FILLER 제어 바이트(0x00 포함), 숫자가 아닌 계좌번호('0000ABC1234')와 공백 계좌번호. DISPLAY 바이트 보존과 숫자 MOVE 를 확인한다.

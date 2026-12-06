@@ -260,7 +260,7 @@
                 <label class="field"><span>하루 전송 한도 <small>프로젝트 전체, 1~200건</small></span><input class="input-plain num" name="daily" type="number" min="1" max="200" value="${pol.daily}"></label>
                 <div class="field"><span>전송 전 확인</span><label class="switch"><input type="checkbox" checked disabled>항상 켜짐 <span class="sub">보낼 파일·크기·목적지를 보여 준 뒤 전송</span></label></div>
               </div>
-              <div class="field"><span>보내는 범위</span><p class="sub">원본 COBOL, 사용하는 카피북, 변환 Java. 검증 데이터·입력 파일·고객 데이터는 보내지 않습니다.</p></div>
+              <div class="field"><span>보내는 범위</span><p class="sub">원본 COBOL, 사용하는 카피북, 변환 Java, 런타임 규칙 문서, 검증 기록 요약(데이터셋 이름·입력 파일 크기·레코드 수·일치 여부). 검증 데이터 내용·입력 파일·고객 데이터는 보내지 않습니다.</p></div>
             </div>
             <label class="field"><span>변경 사유 <small>필수</small></span><textarea name="reason" rows="2"></textarea></label>
             <div class="form-err alert err" id="polErr" role="alert" hidden></div>

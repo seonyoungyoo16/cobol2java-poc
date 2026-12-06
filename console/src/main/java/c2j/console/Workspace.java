@@ -481,6 +481,8 @@ public final class Workspace {
         out.put("missing", Files.isRegularFile(missing) ? Files.readString(missing, StandardCharsets.UTF_8).trim() : null);
         Path driver = d.resolve("driver.txt");
         out.put("driver", Files.isRegularFile(driver) ? Files.readString(driver, StandardCharsets.UTF_8).trim() : null);
+        Path rc = d.resolve("cobol/rc.txt");
+        out.put("rc", Files.isRegularFile(rc) ? Files.readString(rc, StandardCharsets.UTF_8).trim() : null);
         return out;
     }
 
