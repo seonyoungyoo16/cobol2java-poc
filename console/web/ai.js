@@ -130,7 +130,7 @@
       const intro = !r && !running && state !== 'error' && open && info.canRequest ? `
         <div class="ai-intro">
           <p>${what()}</p>
-          <p class="ai-note">${icon('send')}이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 Claude로 전송됩니다.</p>
+          <p class="ai-note">${icon('send')}<span>이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 Claude로 전송됩니다.</span></p>
         </div>` : '';
       const shown = running ? text : r ? r.text : '';
       return `<div class="ai-body" id="aiBody">${policyNote()}${top}${intro}${controls}${meta}

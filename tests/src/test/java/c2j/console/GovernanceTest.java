@@ -226,6 +226,25 @@ class GovernanceTest {
         assertEquals("gateway", GovKit.gov(tmp.resolve("g"), Clock.systemUTC(), null).policy().get("mode"));
     }
 
+    /** 같은 PC 게이트웨이(127.0.0.1)는 http 로 등록할 수 있다. 다른 호스트의 http 는 계속 거절한다. */
+    @Test
+    void samePcGatewayMayUseHttpWhenRegistered() throws Exception {
+        Path dir = tmp.resolve("g-local");
+        GovKit.gov(dir, Clock.systemUTC(), null);
+        String props = Files.readString(dir.resolve("governance.properties")).replace("ai.hosts=llm-gw.corp.internal",
+                "ai.hosts=llm-gw.corp.internal,127.0.0.1");
+        Files.writeString(dir.resolve("governance.properties"), props);
+        Governance g = new Governance(dir, Clock.systemUTC(), true);
+        Governance.Session s = g.login("mh.jung", GovKit.PW, "10.0.0.8").session();
+        Map<String, Object> req = new LinkedHashMap<>(Map.of("mode", "gateway", "models", List.of("claude-sonnet-5-5"), "daily", 10L,
+                "reason", "같은 PC 게이트웨이", "password", GovKit.PW, "url", "http://llm-gw.corp.internal/anthropic"));
+        assertTrue(assertThrows(Denied.class, () -> g.setPolicy(s, req)).getMessage().contains("https"));
+        req.put("url", "http://127.0.0.1:8791/anthropic");
+        g.setPolicy(s, req);
+        assertEquals("http://127.0.0.1:8791/anthropic", g.policy().get("url"));
+        assertTrue(String.valueOf(g.audit.all().get(g.audit.size() - 1).get("detail")).contains("127.0.0.1"));
+    }
+
     @Test
     void csvExportGuardsAgainstFormulaInjection() {
         Map<String, Object> r = new LinkedHashMap<>();

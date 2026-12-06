@@ -355,6 +355,9 @@ public final class Server {
         OutputStream os = ex.getResponseBody();
         try {
             assistant.run(id, model, ev -> {
+                if ("error".equals(ev.get("type"))) {
+                    failed(s, id, d, ev);
+                }
                 try {
                     os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
                     os.flush();
@@ -363,13 +366,27 @@ public final class Server {
                 }
             }, client);
         } catch (Assistant.Rejected e) {
-            os.write((Json.write(Map.of("type", "error", "message", e.getMessage())) + "\n").getBytes(StandardCharsets.UTF_8));
+            Map<String, Object> ev = Map.of("type", "error", "message", e.getMessage(), "reason", "rejected", "transmitted", false);
+            failed(s, id, d, ev);
+            os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
         }
         try {
             os.close();
         } catch (IOException ignored) {
             // 화면이 먼저 닫혔다
         }
+    }
+
+    /** AI_SENT 뒤에 검토가 실패하면 원인을 남긴다. transmitted=false 면 본문이 이 PC 밖으로 나가지 않았고 하루 한도에서 빠진다. */
+    private void failed(Governance.Session s, String id, Map<String, Object> sent, Map<String, Object> ev) {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("host", sent.get("host"));
+        d.put("model", sent.get("model"));
+        d.put("sha256", sent.get("sha256"));
+        d.put("reason", ev.get("reason"));
+        d.put("transmitted", ev.get("transmitted"));
+        d.put("message", ev.get("message"));
+        gov.audit.append(s.userId, gov.user(s.userId).role.name(), s.ip, "AI_FAILED", id, "fail", d);
     }
 
     static int intParam(Map<String, String> q, String k, int def) {

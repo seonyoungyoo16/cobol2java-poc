@@ -1,6 +1,7 @@
 package c2j.console;
 
 import java.io.IOException;
+import java.net.URI;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -141,6 +142,43 @@ public final class Assistant {
         return out;
     }
 
+    /** 연결 실패의 원인. transmitted=false 면 요청 본문이 이 PC 밖으로 나가지 않았다. */
+    record Failure(String reason, String message, boolean transmitted) {
+    }
+
+    /** 연결 단계 예외를 화면에 보여 줄 원인으로 바꾼다. 주소 풀이·연결 거부·연결 시간 초과는 본문을 보내기 전이다. */
+    static Failure failure(IOException e, String host) {
+        String gw = "AI 게이트웨이(" + host + ")";
+        if (causedBy(e, java.net.UnknownHostException.class, java.nio.channels.UnresolvedAddressException.class)) {
+            return new Failure("unknown_host", gw + " 주소를 찾을 수 없습니다. 이 PC에서 쓸 수 있는 게이트웨이인지 보안관리자에게 확인해 주세요.", false);
+        }
+        if (causedBy(e, java.net.http.HttpConnectTimeoutException.class)) {
+            return new Failure("connect_timeout", gw + "가 응답하지 않아 연결하지 못했습니다.", false);
+        }
+        if (causedBy(e, javax.net.ssl.SSLException.class)) {
+            return new Failure("tls", gw + "와 보안 연결(TLS)을 맺지 못했습니다. 인증서 설정을 확인해 주세요.", false);
+        }
+        if (causedBy(e, java.net.http.HttpTimeoutException.class)) {
+            return new Failure("timeout", gw + "의 응답이 제한 시간을 넘었습니다.", true);
+        }
+        if (causedBy(e, java.net.ConnectException.class)) {
+            return new Failure("connection_refused", gw + "에 연결할 수 없습니다. 게이트웨이가 켜져 있는지 확인해 주세요.", false);
+        }
+        return new Failure("connection_lost", gw + "와의 연결이 도중에 끊겼습니다. 잠시 후 다시 시도해 주세요.", true);
+    }
+
+    @SafeVarargs
+    private static boolean causedBy(Throwable e, Class<? extends Throwable>... types) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            for (Class<? extends Throwable> c : types) {
+                if (c.isInstance(t)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** client 로 보낸다(정책이 정한 게이트웨이 주소). */
     public void run(String id, String modelId, Consumer<Map<String, Object>> emit, ClaudeClient client) throws IOException, InterruptedException {
         if (!available() || client == null) {
@@ -161,10 +199,11 @@ public final class Assistant {
                 r = client.stream(new ClaudeClient.Request(model.id(), SYSTEM, prompt(s), MAX_TOKENS, model.effort()),
                         t -> emit.accept(Map.of("type", "delta", "text", t)));
             } catch (ClaudeClient.ApiError e) {
-                emit.accept(Map.of("type", "error", "message", e.getMessage()));
+                emit.accept(Map.of("type", "error", "message", e.getMessage(), "reason", "api_" + e.type, "transmitted", true));
                 return;
             } catch (IOException e) {
-                emit.accept(Map.of("type", "error", "message", "Claude 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요."));
+                Failure f = failure(e, URI.create(client.baseUrl()).getHost());
+                emit.accept(Map.of("type", "error", "message", f.message(), "reason", f.reason(), "transmitted", f.transmitted()));
                 return;
             }
             if ("refusal".equals(r.stopReason())) {

@@ -505,7 +505,24 @@ public final class Governance {
 
     long sentToday() {
         String today = LocalDate.now(clock.withZone(AuditLog.ZONE)).toString();
-        return audit.all().stream().filter(r -> "AI_SENT".equals(r.get("action")) && ((String) r.get("at")).startsWith(today)).count();
+        // 본문이 이 PC 밖으로 나가지 않은 실패(주소 풀이·연결 실패 등)는 한도에서 뺀다
+        long sent = 0;
+        for (Map<String, Object> r : audit.all()) {
+            if (!((String) r.get("at")).startsWith(today)) {
+                continue;
+            }
+            if ("AI_SENT".equals(r.get("action"))) {
+                sent++;
+            } else if ("AI_FAILED".equals(r.get("action")) && r.get("detail") instanceof Map<?, ?> d && Boolean.FALSE.equals(d.get("transmitted"))) {
+                sent--;
+            }
+        }
+        return Math.max(0, sent);
+    }
+
+    /** 같은 PC 안의 주소. 이 주소로 가는 요청은 네트워크로 나가지 않으므로 http 를 허용한다. */
+    static boolean loopback(String host) {
+        return host.equals("127.0.0.1") || host.equals("localhost") || host.equals("[::1]");
     }
 
     static String describe(Map<String, Object> p) {
@@ -534,8 +551,8 @@ public final class Governance {
             } catch (IllegalArgumentException e) {
                 throw new Denied(400, "게이트웨이 주소 형식이 올바르지 않습니다.");
             }
-            if (!"https".equals(u.getScheme()) || u.getHost() == null) {
-                throw new Denied(400, "게이트웨이 주소는 https만 쓸 수 있습니다.");
+            if (u.getHost() == null || !("https".equals(u.getScheme()) || "http".equals(u.getScheme()) && loopback(u.getHost()))) {
+                throw new Denied(400, "게이트웨이 주소는 https만 쓸 수 있습니다. 같은 PC의 게이트웨이(127.0.0.1)만 http를 쓸 수 있습니다.");
             }
             if (!config.aiHosts().contains(u.getHost())) {
                 throw new Denied(400, "등록되지 않은 호스트입니다: " + u.getHost() + ". 등록 호스트: " + String.join(", ", config.aiHosts()));

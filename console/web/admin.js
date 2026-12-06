@@ -250,10 +250,10 @@
             <fieldset class="field"><legend>전송 방식</legend>
               <div class="radio-cards">
                 <label class="rc"><input type="radio" name="mode" value="block" ${pol.mode === 'block' ? 'checked' : ''}><span><b>차단</b><small>AI 검토 요청을 받지 않습니다. 저장된 검토 결과는 계속 볼 수 있습니다.</small></span></label>
-                <label class="rc"><input type="radio" name="mode" value="gateway" ${pol.mode === 'gateway' ? 'checked' : ''}><span><b>사내 게이트웨이로만 허용</b><small>등록된 https 주소로만 보냅니다. 전송마다 요청자와 내용 해시를 남깁니다.</small></span></label>
+                <label class="rc"><input type="radio" name="mode" value="gateway" ${pol.mode === 'gateway' ? 'checked' : ''}><span><b>사내 게이트웨이로만 허용</b><small>등록된 게이트웨이 주소로만 보냅니다. 전송마다 요청자와 내용 해시를 남깁니다.</small></span></label>
               </div></fieldset>
             <div class="gw-fields stack">
-              <label class="field"><span>게이트웨이 주소 <small>https만, 등록 호스트만 허용</small></span><input class="input-plain mono" name="url" value="${esc(pol.url)}" spellcheck="false"></label>
+              <label class="field"><span>게이트웨이 주소 <small>https, 같은 PC(127.0.0.1)는 http · 등록 호스트만</small></span><input class="input-plain mono" name="url" value="${esc(pol.url)}" spellcheck="false"></label>
               <div class="field"><span>등록 호스트</span><div class="chips">${pol.hosts.map((h) => `<span class="chip mono">${esc(h)}</span>`).join('') || '<span class="sub">없음 · 서버 설정 ai.hosts에 등록</span>'}</div></div>
               <fieldset class="field"><legend>허용 모델</legend>${MODELS.map(([id, label, note]) => `<label class="check"><input type="checkbox" name="model" value="${id}" ${pol.models.includes(id) ? 'checked' : ''}>${label} <span class="sub">${note} · <span class="mono">${id}</span></span></label>`).join('')}</fieldset>
               <div class="form-grid">
@@ -273,6 +273,7 @@
             <time>${B.fmt(r.at)}</time>
             ${r.action === 'AI_SENT' ? `<p class="sub">${esc(r.detail.host)} · ${esc(r.detail.model)} · 파일 ${r.detail.files}개 ${App.bytes(r.detail.bytes || 0)}<br><span class="mono">SHA-256 ${B.short(r.detail.sha256, 16)}</span></p>` : ''}
             ${r.action === 'AI_POLICY_CHANGED' ? `<p class="sub">${esc(r.detail.before)} → ${esc(r.detail.after)}<br>${esc(r.detail.reason)}</p>` : ''}
+            ${r.action === 'AI_FAILED' ? `<p class="sub">${esc(r.detail.message || '')}<br>${r.detail.transmitted === false ? '외부로 나간 내용 없음 · 하루 한도에서 제외' : '게이트웨이까지 전송됨'}</p>` : ''}
             ${r.action === 'AI_BLOCKED' ? `<p class="sub">${esc(r.detail.reason)}</p>` : ''}</div></li>`).join('')}</ol>` : '<div class="empty"><p>아직 전송·차단 기록이 없습니다.</p></div>'}
         </section>
       </div>`;
@@ -288,7 +289,8 @@
       if (next.mode === 'gateway') {
         let u;
         try { u = new URL(next.url); } catch (x) { return fail('게이트웨이 주소 형식이 올바르지 않습니다.'); }
-        if (u.protocol !== 'https:') return fail('게이트웨이 주소는 https만 쓸 수 있습니다.');
+        const local = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+        if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) return fail('게이트웨이 주소는 https만 쓸 수 있습니다. 같은 PC의 게이트웨이(127.0.0.1)만 http를 쓸 수 있습니다.');
         if (!pol.hosts.includes(u.hostname)) return fail(`등록되지 않은 호스트입니다: <span class="mono">${esc(u.hostname)}</span>. 등록 호스트: ${esc(pol.hosts.join(', ') || '없음')}`);
         if (!next.models.length) return fail('허용할 모델을 하나 이상 고르세요.');
         if (!(next.daily >= 1 && next.daily <= 200)) return fail('하루 전송 한도는 1~200건입니다.');

@@ -27,7 +27,7 @@ COBOL 소스 + COPYBOOK
 | 서브프로그램 CBSTM03B | GO TO·마침표로 닫는 EVALUATE·프로그램 간 CALL 지원 후 변환 가능. CBSTM03A처럼 `CALL 'CBSTM03B'`를 부르는 드라이버(`harness/drivers/DRV03B.cbl`)를 원본·변환본 양쪽에서 실행해 SYSOUT 520줄·rc **바이트 일치** (파일 4개 OPEN·CLOSE, 교차참조 50건 순차 읽기, 고객·계좌 키 읽기 100건, 없는 키 23, 파일 끝 10, 거래 300건 순차 읽기, 모르는 DD·동작) |
 | 표(OCCURS)·CBACT01C | IBM 레퍼런스 규칙 12개를 표로 정리(`docs/spec/occurs.md`)하고 규칙별 GnuCOBOL 프로브 5개와 **바이트 일치**. CBACT01C(표·가변 길이 레코드·`CALL 'COBDATFT'`)를 원본과 실행 비교해 SYSOUT 752줄·rc·OUTFILE 50건·ARRYFILE 50건·VBRCFILE 36건 **모두 바이트 일치** |
 | 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
-| 테스트 | JUnit 112개 통과 (런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동), 화면 e2e 10개 |
+| 테스트 | JUnit 119개 통과 (런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 게이트웨이), 화면 e2e 10개 |
 | 전환 콘솔 (Paritas) | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
 | 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 7개 → **7개 모두 실행 동등성 확인** |
 
@@ -68,6 +68,8 @@ CardDemo 원본 데이터는 모든 키 조회가 성공해 실패 경로를 지
 # 2-1) 전환 콘솔 (화면): http://127.0.0.1:8790/
 #   --seed-accounts: 처음 실행 때 역할별 계정 6개 생성 (dy.kim 개발자, jh.park 검토자, yj.choi 승인자, mh.jung 보안관리자 등)
 ./scripts/console.sh --seed-accounts
+# 2-2) 같은 PC의 AI 게이트웨이: http://127.0.0.1:8791/anthropic (아래 'AI 검토' 참고)
+./scripts/ai-gateway.sh
 
 # 3) 원본 COBOL과 실제 실행 비교 (Docker 필요, 처음 한 번 이미지 빌드)
 docker build -t c2j-gnucobol:3 docker
@@ -108,6 +110,9 @@ java -cp build/converter c2j.conv.Main convert \
 - 결과는 `out/assist/<프로그램>/<review|blockers>.json`에 저장해 다시 열 때 재호출하지 않는다. 소스가 바뀌면 "검토 뒤에 소스가 바뀌었습니다"로 표시.
 - 전송 범위: 해당 프로그램의 COBOL 원본, 사용 카피북, (있으면) 변환 Java.
 - 전송은 AI 정책을 따른다. 기본은 차단이고, 보안관리자가 허용 모드·허용 호스트·모델·하루 한도를 정한다. 보내기 전에 파일 목록과 SHA-256을 보여 주고, 보낸 기록은 `AI_SENT`로 감사 기록에 남는다.
+- 실패하면 원인(주소를 찾을 수 없음·연결 거부·연결 시간 초과·TLS·응답 시간 초과·도중 끊김)과 게이트웨이 주소를 화면에 보여 주고 `AI_FAILED`로 남긴다. 본문이 이 PC 밖으로 나가기 전에 실패한 요청(`transmitted: false`)은 하루 한도에서 뺀다.
+- **같은 PC의 AI 게이트웨이** (`c2j.console.AiGateway`, `scripts/ai-gateway.sh`): 사내 LLM 게이트웨이가 없는 PC에서 그 역할을 한다. 127.0.0.1에만 열리고 `POST /anthropic/v1/messages`만 받는다. API 키는 게이트웨이만 쓰고(들어온 키 헤더는 버림), 허용 모델 밖·4MB 초과 요청은 Anthropic으로 보내지 않는다. 요청마다 시각·모델·크기·본문 SHA-256·응답 코드·요청 ID·걸린 시간을 `out/ai-gateway/requests-YYYYMM.jsonl`에 남긴다(본문·키는 남기지 않음).
+  쓰는 순서: `out/governance/governance.properties`의 `ai.hosts`에 `127.0.0.1` 추가 → 콘솔 다시 시작 → `./scripts/ai-gateway.sh` → 보안관리자가 AI 외부 전송 정책의 게이트웨이 주소를 `http://127.0.0.1:8791/anthropic`으로 변경. https가 아닌 주소는 같은 PC(127.0.0.1·localhost)일 때만 받는다.
 - AI 의견은 참고용이다. 반영한 코드는 동등성 검증을 다시 통과해야 한다.
 - 구현: 의존성 없는 프로젝트라 공식 Java SDK 대신 JDK `java.net.http`로 Messages API(`/v1/messages`, `anthropic-version: 2026-10-21`)를 직접 호출한다.
 
@@ -118,7 +123,7 @@ java -cp build/converter c2j.conv.Main convert \
 | `converter/` | `Lexer`(고정 형식·COPY), `Parser`(AST·데이터 배치), `JavaGenerator`, `Inventory`, CLI `Main` (`inventory`·`convert`·`files`) |
 | `runtime/` | `ZonedField`·`BinaryField`·`PackedField`, `Cob`(MOVE·비교·DISPLAY·STRING·CURRENT-DATE), `SequentialFile`·`LineSequentialFile`·`IndexedFile`, `tools.Repro`(REPRO 대응 적재) |
 | `harness/` | `Compare`(바이트 비교 리포트), 원본 쪽 보조 COBOL(`RUNPARM` PARM 드라이버, `LOADKSDS`·`UNLDACCT`), 파일 명세로 적재·내림 COBOL을 만드는 `gen_ksds_utils.py`, `to_fixed.py`, 경계 데이터 생성기 3개, `CEE3ABD`·`COBDATFT` 스텁(`cobol/`), GnuCOBOL 동작 실측 프로브(`probes/`, 구문별 하위 폴더는 `scripts/probe.sh <구문>`으로 정답 생성), 서브프로그램 CALL 드라이버(`drivers/`)와 TRNXFILE 생성기(`make_trnxfl.py`, CREASTMT.JCL SORT 재현) |
-| `console/` | 전환 콘솔: `c2j.console.Server`(JDK 내장 HTTP, 127.0.0.1 전용)·`Workspace`(분석·검증 기록 읽기), `ClaudeClient`·`Assistant`(AI 검토), `web/` 화면, `design/` 근거·검수 기록 |
+| `console/` | 전환 콘솔: `c2j.console.Server`(JDK 내장 HTTP, 127.0.0.1 전용)·`Workspace`(분석·검증 기록 읽기), `ClaudeClient`·`Assistant`(AI 검토), `AiGateway`(같은 PC의 AI 게이트웨이), `web/` 화면, `design/` 근거·검수 기록 |
 | `tests/` | JUnit 테스트 (`AssistantTest`: Claude 연동을 같은 SSE 형식의 로컬 가짜 엔드포인트로 확인) |
 | `test-data/` | 경계 데이터(`edge/`: CBACT04C, `edge-trn/`: CBTRN01C·CBACT03C), 원본 COBOL 실행으로 만든 골든 산출물 |
 | `docker/` | GnuCOBOL 3.1.2 + libfaketime 이미지 |
@@ -151,4 +156,4 @@ java -cp build/converter c2j.conv.Main convert \
 - 원본처럼 CLOSE 없이 끝나는 프로그램(CBACT01C)을 위해 실행 단위가 끝날 때 열린 파일을 닫는다(GnuCOBOL 동작과 같음).
 - 미지원: ALTER(대상 없는 `GO TO.` 포함), 편집 PIC, `ALL` 리터럴, `RETURN-CODE`·`LENGTH OF`, `FUNCTION` 중 CURRENT-DATE 외, SIZE ERROR, SORT, CICS·DB2. 많이 나온 순서는 `out/inventory.md`에 있다.
 - 성능, 대용량 데이터(인덱스 파일을 메모리에 전부 올림), 동시성은 다루지 않았다.
-- AI 검토(Claude)는 의견만 낸다. 제안을 코드에 자동 반영하는 단계는 아직 없다. 실제 호출로 확인한 것은 CBTRN01C 전체 검토 1회(Opus 5.5, 약 100초)와 짧은 연결 확인 호출이다.
+- AI 검토(Claude)는 의견만 낸다. 제안을 코드에 자동 반영하는 단계는 아직 없다. 실제 호출로 확인한 것은 CBTRN01C 전체 검토 1회(Opus 5.5, 약 100초), 같은 PC 게이트웨이를 거친 CBACT02C 검토 1회(Sonnet 5.5, 75초, 입력 12,017·출력 10,180 토큰)와 짧은 연결 확인 호출이다.
