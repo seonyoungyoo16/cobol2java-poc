@@ -2,3 +2,5 @@
 test-data/** -text
 *.sh text eol=lf
 *.cbl text eol=lf
+samples/*/data/** -text
+samples/*/datasets/** -text

@@ -6,3 +6,8 @@ test-data/edge-trn	harness/make_trn_edge.py: 교차참조에 없는 카드(7건�
 test-data/trn-empty	harness/make_trn_cases.py: 일일 거래 0건. 첫 READ 가 바로 EOF(상태 10).
 test-data/trn-one	harness/make_trn_cases.py: 일일 거래 1건. MISSING=CUSTFILE 로 돌린 실행은 고객 파일을 지워 OPEN 상태 35 → CEE3ABD(반환 코드 16) 경로를 지난다.
 test-data/trn-bytes	harness/make_trn_cases.py: UTF-8·EUC-KR 한글, 음수 금액 오버펀치(-123.45, -0.00), FILLER 제어 바이트(0x00 포함), 숫자가 아닌 계좌번호('0000ABC1234')와 공백 계좌번호. DISPLAY 바이트 보존과 숫자 MOVE 를 확인한다.
+test-data/trn03	harness/make_trn03_cases.py (CBTRN03C용): 교차참조·거래 유형·분류가 모두 있는 dailytran 300건에 처리 시각(2022-01~07)을 채우고 카드 번호로 정렬. 시작·끝 날짜 경계, 카드 바뀜 계좌 합계, 20줄 페이지 넘김, 음수 금액 50건. 마지막 거래 금액이 EOF 분기에서 한 번 더 더해지는 원본 동작을 그대로 비교한다.
+test-data/trn03-cut	harness/make_trn03_cases.py: 80건 중 40번째 거래의 처리일이 2022-07-07(범위 밖). NEXT SENTENCE 로 반복 문장 전체를 빠져나가 이후 거래와 마지막 합계를 쓰지 않는다.
+test-data/trn03-empty	harness/make_trn03_cases.py: 거래 0건. EOF 직후 공백 거래 레코드가 날짜 범위 밖이라 NEXT SENTENCE 로 끝나 보고서가 비어 있다.
+test-data/trn03-noparm	harness/make_trn03_cases.py: 날짜 파라미터 레코드 없음(DATEPARM 상태 10). 시작부터 EOF 로 보고 거래를 읽지 않는다.
+test-data/trn03-badcard	harness/make_trn03_cases.py: 12건 중 8번째 카드가 교차참조에 없음. INVALID KEY → CEE3ABD ABEND(반환 코드 16), 보고서는 그 직전까지만 남는다.

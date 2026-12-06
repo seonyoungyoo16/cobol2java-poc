@@ -1,0 +1,17 @@
+cobc (GnuCOBOL) 3.1.2.0
+options: -fsign=EBCDIC -ftab-width=4 -fassign-clause=external -I vendor/carddemo/app/cpy
+
+## CBEXPORT: cobc -x
+vendor/carddemo/app/cbl/CBEXPORT.cbl:68: error: 'EXPORT-SEQUENCE-NUM' is not defined
+compile exit=1
+
+## CBIMPORT: cobc -x
+vendor/carddemo/app/cbl/CBIMPORT.cbl:40: error: 'EXPORT-SEQUENCE-NUM' is not defined
+compile exit=1
+
+## CBSTM03A: cobc -x (CBSTM03B 포함) 후 실행
+compile exit=0
+
+attempt to reference unallocated memory (signal SIGSEGV)
+
+run exit=11

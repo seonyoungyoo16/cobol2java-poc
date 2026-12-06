@@ -38,6 +38,7 @@
 2. **첨자 범위를 벗어날 때.** IBM 기본값(NOSSRANGE)은 표 밖 메모리를 그대로 읽고 쓴다(결과 정의 없음). SSRANGE 를 켜면 실제 주소가 표 밖인지 검사해 비정상 종료(ABD)한다.
    변환본은 **첨자마다** 1 ≤ 첨자 ≤ 횟수 를 검사하고, 벗어나면 `CobolRuntimeException("subscript out of range ...")` 로 멈춘다 (종료 코드 ≠ 0).
    SSRANGE 보다 엄격하다 — 2차원 표에서 `(2, 0)` 처럼 주소로는 표 안이지만 첨자가 틀린 경우도 멈춘다. 조용히 다른 원소를 덮어쓰는 것보다 멈추는 쪽이 이관 검증에 안전하다고 판단했다.
+   원본이 표 밖 읽기에 기대는 경우(예: DGFiP EFITA3B8 의 `PERFORM VARYING IND FROM 1 BY 1 UNTIL IND > 7` 로 6칸 표 `COTISB-COTIS-OM` 을 더함)는 컴파일 옵션 `SSRANGE=NO` 로 원본처럼 주소대로 읽게 할 수 있다 (01 영역 밖이면 그때만 멈춤, docs/spec/compile-options.md).
 3. **부호 있는 DISPLAY 숫자 항목의 INITIALIZE.** IBM 은 숫자 항목을 "MOVE ZERO 처럼" 초기화한다고 적고 있어, `PIC S9(03)` 은 마지막 바이트에 양수 부호가 붙을 수 있다 (EBCDIC `X'C0'`, 이 저장소의 ASCII 표현으로는 `00{`).
    검증 기준인 GnuCOBOL 3.1.2(`-fsign=EBCDIC`)는 같은 문장에서 부호 없는 `000` 을 쓴다 (`MOVE ZERO` 는 `00{`). 변환본은 실행 기준인 GnuCOBOL 을 따른다 — CardDemo CBACT01C 의 ARRYFILE 이 이 차이로 처음에 달랐고, 맞춘 뒤 바이트 단위로 같아졌다.
    실제 메인프레임 출력과 비교할 기회가 생기면 이 항목부터 확인한다. 숫자로 읽을 때는 두 표현 모두 0 이라 계산 결과는 같고, 파일·화면의 바이트만 다를 수 있다.

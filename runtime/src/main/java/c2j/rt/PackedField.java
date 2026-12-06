@@ -43,6 +43,11 @@ public final class PackedField extends NumericField {
     }
 
     @Override
+    protected boolean keepsNegativeZero() {
+        return true;
+    }
+
+    @Override
     public boolean isValidNumeric() {
         for (int i = 0; i < len; i++) {
             int b = area.bytes[off + i] & 0xFF;

@@ -147,4 +147,10 @@ public class SequentialFile extends CobolFile {
     protected InputStream input() {
         return in;
     }
+
+    /** EXTERNAL 파일: 이 I/O 문장의 FILE STATUS 항목 (RT-41). */
+    public SequentialFile statusTo(Field f) {
+        useStatus(f);
+        return this;
+    }
 }

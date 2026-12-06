@@ -54,7 +54,7 @@ class AssistantContextTest {
         Files.createDirectories(root.resolve("test-data"));
         Files.copy(Path.of(Assistant.DATASETS_FILE), root.resolve(Assistant.DATASETS_FILE));
         runs = root.resolve("out/verify");
-        ws = new Workspace("CardDemo 배치", List.of(CD.resolve("cbl/CBTRN03C.cbl"), CD.resolve("cbl/CBTRN01C.cbl")),
+        ws = new Workspace("CardDemo 배치", List.of(CD.resolve("cbl/CBEXPORT.cbl"), CD.resolve("cbl/CBTRN01C.cbl")),
                 List.of(CD.resolve("cpy")), runs);
         String java = ws.source("CBTRN01C").java();
         run("CBTRN01C", "edge", "test-data/edge-trn", java, true, null);
@@ -166,14 +166,14 @@ class AssistantContextTest {
 
     @Test
     void programWithoutRunsSaysSoAndBlockedProgramsGetNoRecord() throws Exception {
-        Workspace bare = new Workspace("x", List.of(CD.resolve("cbl/CBTRN01C.cbl"), CD.resolve("cbl/CBTRN03C.cbl")),
+        Workspace bare = new Workspace("x", List.of(CD.resolve("cbl/CBTRN01C.cbl"), CD.resolve("cbl/CBEXPORT.cbl")),
                 List.of(CD.resolve("cpy")), tmp.resolve("no-runs"));
         Assistant a = new Assistant(bare, client, tmp.resolve("assist-bare"), root);
         String u = a.prepare("CBTRN01C").user();
         assertTrue(u.contains("이 프로그램은 아직 원본과 실행 비교를 하지 않았습니다."), u.substring(0, 300));
         assertEquals("검증 기록 요약 (CBTRN01C, 0건)", a.prepare("CBTRN01C").files().get(1).get("name"));
 
-        Assistant.Prepared blocked = a.prepare("CBTRN03C");
+        Assistant.Prepared blocked = a.prepare("CBEXPORT");
         assertTrue(blocked.user().startsWith("<runtime_rules"), "rules help explain blockers too");
         assertFalse(blocked.user().contains("<verification"));
         assertEquals(List.of("rules", "cobol"), blocked.files().stream().map(f -> f.get("kind")).distinct().limit(2).toList());

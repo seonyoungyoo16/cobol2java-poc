@@ -104,7 +104,7 @@ class AssistantTest {
         });
         fake.start();
         client = new ClaudeClient("http://127.0.0.1:" + fake.getAddress().getPort(), KEY, HttpClient.newHttpClient());
-        List<Path> src = List.of(CD.resolve("cbl/CBTRN03C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
+        List<Path> src = List.of(CD.resolve("cbl/CBEXPORT.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
         ws = new Workspace("CardDemo 배치", src, List.of(CD.resolve("cpy")), tmp.resolve("runs"));
         // 보안관리자가 게이트웨이를 허용해 둔 상태(가짜 엔드포인트를 게이트웨이로 쓴다)
         gov = GovKit.gov(tmp.resolve("gov"), java.time.Clock.systemUTC(), "{\"mode\":\"gateway\",\"url\":\"http://127.0.0.1:"
@@ -205,12 +205,12 @@ class AssistantTest {
         assertTrue(p.contains("<copybook file=\"CVTRA06Y.cpy\">"), p.substring(0, 200));
         assertTrue(p.contains("## 동작이 달라질 수 있는 지점"));
 
-        Workspace.Source blocked = ws.source("CBTRN03C");
+        Workspace.Source blocked = ws.source("CBEXPORT");
         assertNull(blocked.java());
         assertEquals("blockers", Assistant.task(blocked));
         String bp = Assistant.prompt(blocked);
         assertTrue(bp.contains("<blockers>"));
-        assertTrue(bp.contains("CBTRN03C.cbl:177"));
+        assertTrue(bp.contains("CBEXPORT.cbl:175"));
         assertFalse(bp.contains("<java"));
     }
 
@@ -269,15 +269,15 @@ class AssistantTest {
     @SuppressWarnings("unchecked")
     void refusalAndApiErrorsArriveAsStreamErrorsAndAreNotSaved() throws Exception {
         stopReason = "refusal";
-        HttpResponse<String> r = send("CBTRN03C", "claude-opus-5-5");
+        HttpResponse<String> r = send("CBEXPORT", "claude-opus-5-5");
         Map<String, Object> last = (Map<String, Object>) Json.parse(r.body().lines().reduce((a, b) -> b).orElseThrow());
         assertEquals("error", last.get("type"));
         assertTrue(String.valueOf(last.get("message")).contains("답하지 않았습니다"));
-        assertFalse(Files.exists(tmp.resolve("assist/CBTRN03C/blockers.json")));
+        assertFalse(Files.exists(tmp.resolve("assist/CBEXPORT/blockers.json")));
 
         stopReason = "end_turn";
         plan.add(401);
-        r = send("CBTRN03C", "claude-opus-5-5");
+        r = send("CBEXPORT", "claude-opus-5-5");
         last = (Map<String, Object>) Json.parse(r.body().lines().reduce((a, b) -> b).orElseThrow());
         assertEquals("error", last.get("type"));
         assertTrue(String.valueOf(last.get("message")).contains("API 키"));

@@ -12,6 +12,11 @@ public final class Area {
         Arrays.fill(bytes, (byte) ' ');
     }
 
+    /** 영역 전체를 한 바이트로 채운다 (INIT=LOW: VALUE 없는 항목은 X'00'). */
+    public void fill(byte b) {
+        Arrays.fill(bytes, b);
+    }
+
     public int size() {
         return bytes.length;
     }

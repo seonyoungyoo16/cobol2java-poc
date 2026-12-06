@@ -9,7 +9,7 @@ public abstract class CobolFile {
     protected final String name;
     protected final String assign;
     protected final Area record;
-    protected final Field statusField;
+    protected Field statusField;
     protected Mode mode;
     protected String status = "00";
 
@@ -31,6 +31,11 @@ public abstract class CobolFile {
             p = System.getenv(assign);
         }
         return Path.of(p == null ? assign : p);
+    }
+
+    /** EXTERNAL 파일: I/O 문장을 실행하는 프로그램의 FILE STATUS 항목으로 상태를 돌려준다 (RT-41). */
+    protected final void useStatus(Field f) {
+        statusField = f;
     }
 
     protected void setStatus(String s) {

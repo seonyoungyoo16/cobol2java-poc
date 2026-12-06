@@ -6,6 +6,10 @@
 #   입력 폴더에 없는 파일은 CardDemo 원본 데이터(vendor/carddemo/app/data/ASCII)에서 가져온다.
 #   PARM 환경변수: PROCEDURE DIVISION USING 프로그램에 넘길 JCL PARM (기본 2022071800)
 #   MISSING 환경변수: 실행 직전에 지울 DD 이름(공백 구분). 파일이 없을 때의 오류·ABEND 경로를 비교한다. 예) MISSING=CUSTFILE
+#   APP 환경변수: 소스 루트 (cbl/·cpy/·data/ASCII/). 기본 CardDemo(vendor/carddemo/app). 예) APP=samples/signon
+#   SUBS 환경변수: 같이 컴파일·변환할 서브프로그램(APP/cbl, 공백 구분). 그 프로그램의 파일도 준비·비교한다. 예) SUBS=AUTHSVC
+#   SUBSRC 환경변수: 서브프로그램 원본이 APP/cbl 밖에 있을 때 그 폴더(<이름>.cbl 또는 .cob, 카피북도 같은 폴더). 예) SUBSRC=vendor/taxe-fonciere/src
+#   OPTIONS 환경변수: 컴파일 옵션 프로필 (docs/spec/compile-options.md)
 #   CALL 'CEE3ABD'(LE ABEND)는 원본 쪽에 harness/cobol/CEE3ABD.cbl 스텁을 써서 "반환 코드 16"으로 맞춘다 (Java 런타임과 같은 규칙).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,24 +21,58 @@ PARM="${PARM:-2022071800}"
 MISSING="${MISSING:-}"
 FIXED_TIME="${FIXED_TIME:-2026-12-05 09:30:15}"
 IMAGE="c2j-gnucobol:3"
-CD=vendor/carddemo/app
+# OPTIONS: 컴파일 옵션 프로필 (docs/spec/compile-options.md). 변환은 --options 로, 원본은 같은 뜻의 GnuCOBOL 플래그로 컴파일한다.
+OPTIONS="${OPTIONS:-}"
+CONV_OPTS=()
+GC_FLAGS=""
+if [ -n "$OPTIONS" ]; then
+  CONV_OPTS=(--options "$OPTIONS")
+  GC_FLAGS="$(java -cp build/converter c2j.conv.Main options-flags "$OPTIONS")"
+fi
+CD="${APP:-vendor/carddemo/app}"
+SUBS="${SUBS:-}"
+SUBSRC="${SUBSRC:-}"
+# 서브프로그램 원본 경로: SUBSRC/<이름>.cbl|.cob, 없으면 APP/cbl/<이름>.cbl
+sub_src() {
+  if [ -n "$SUBSRC" ]; then
+    for e in cbl cob CBL COB; do [ -f "$SUBSRC/$1.$e" ] && { echo "$SUBSRC/$1.$e"; return; }; done
+  fi
+  echo "$CD/cbl/$1.cbl"
+}
+COPYS=(--copy "$CD/cpy")
+[ -n "$SUBSRC" ] && COPYS+=(--copy "$SUBSRC")
 ASCII="$CD/data/ASCII"
 W="out/verify/$PROG/$NAME"
 WIN_ROOT="$(cygpath -m "$ROOT" 2>/dev/null || echo "$ROOT")"
 
-# ASSIGN(DD) 이름 → CardDemo 데이터 파일. 목록에 없으면 빈 파일.
+# ASSIGN(DD) 이름 → 데이터 파일 이름. 입력 폴더에도 CardDemo 원본에도 없으면 빈 파일.
+# TRANFILE(거래 마스터)·DATEPARM(보고 기간)은 CardDemo ASCII 에 없어 데이터셋 폴더에서만 읽는다.
 data_file() {
   case "$1" in
-    CARDFILE) echo carddata ;; XREFFILE) echo cardxref ;; CUSTFILE) echo custdata ;;
+    CARDFILE) echo carddata ;; XREFFILE|CARDXREF) echo cardxref ;; CUSTFILE) echo custdata ;;
     ACCTFILE) echo acctdata ;; DALYTRAN) echo dailytran ;; TCATBALF) echo tcatbal ;;
-    DISCGRP) echo discgrp ;; *) echo "" ;;
+    DISCGRP) echo discgrp ;; TRANTYPE) echo trantype ;; TRANCATG) echo trancatg ;;
+    TRANFILE) echo transact ;; DATEPARM) echo dateparm ;;
+    USRSEC) echo usrsec ;; SIGNREQ) echo signreq ;; TAUDIS) echo taudis ;; TFREQ) echo tfreq ;; *) echo "" ;;
   esac
 }
 
 rm -rf "$W"
 mkdir -p "$W/input" "$W/cobol" "$W/java"
 SPEC="$W/files.tsv"
-java -cp build/converter c2j.conv.Main files --src "$CD/cbl/$PROG.cbl" --copy "$CD/cpy" --out "$SPEC"
+java -cp build/converter c2j.conv.Main files --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$SPEC" "${CONV_OPTS[@]}"
+USING="$(head -1 "$SPEC" | cut -f9)"
+[ -n "$USING" ] || USING=NOUSING
+for s in $SUBS; do
+  java -cp build/converter c2j.conv.Main files --src "$(sub_src "$s")" "${COPYS[@]}" --out "$W/files-$s.tsv" "${CONV_OPTS[@]}"
+  cat "$W/files-$s.tsv" >> "$SPEC"
+done
+[ -n "$SUBS" ] && echo "$SUBS" > "$W/subs.txt"
+[ "$CD" != vendor/carddemo/app ] && echo "$CD" > "$W/app.txt"
+[ -n "$SUBSRC" ] && echo "$SUBSRC" > "$W/subsrc.txt"
+SUBPATHS=""
+for s in $SUBS; do SUBPATHS+=" $(sub_src "$s")"; done
+if [ -n "$OPTIONS" ]; then echo "options: $OPTIONS" > "$W/options.txt"; echo "gnucobol: $GC_FLAGS" >> "$W/options.txt"; fi
 echo "$IN" > "$W/input-dir.txt"
 [ -n "$MISSING" ] && echo "$MISSING" > "$W/missing.txt"
 
@@ -42,13 +80,11 @@ COB_ENV=""      # 원본 쪽 DD 환경
 JAVA_ENV=()     # 변환본 쪽 DD 환경
 COMPARE=(SYSOUT.txt:0 rc.txt:0)
 UNLOAD_COPY=()  # Java 쪽: 인덱스 파일 → 비교용 고정 길이 파일
-USING=NOUSING
 while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
-  USING="$using"
   base="$(data_file "$assign")"
   src=""
   if [ -n "$base" ]; then
-    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; else src="$ASCII/$base.txt"; fi
+    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
   fi
   txt="$W/input/$assign.txt"
   if [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
@@ -96,23 +132,28 @@ done
 
 echo "== [1/4] 원본 COBOL 실행 (GnuCOBOL, Docker) — $PROG"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
-  -e PROG="$PROG" -e STUBS="$STUBS" -e PARM="$PARM" -e FIXED_TIME="$FIXED_TIME" -e USING="$USING" -e COB_ENV="$COB_ENV" -e MISSING="$MISSING" "$IMAGE" bash -c '
+  -e PROG="$PROG" -e CD="$CD" -e SUBS="$SUBS" -e SUBPATHS="$SUBPATHS" -e SUBSRC="$SUBSRC" -e STUBS="$STUBS" -e PARM="$PARM" -e FIXED_TIME="$FIXED_TIME" -e USING="$USING" -e COB_ENV="$COB_ENV" -e GC_FLAGS="$GC_FLAGS" -e MISSING="$MISSING" "$IMAGE" bash -c '
   set -e
-  OPT="-fsign=EBCDIC"
+  # 탭 들여쓰기 카피북(CUSTREC.cpy)은 변환기(Lexer: 탭→공백 4)와 같은 폭으로 읽는다
+  OPT="-fsign=EBCDIC -ftab-width=4"
   export $COB_ENV
   cobc -x -free $OPT -o ksdsload gen/KSDSLOAD.cbl
   cobc -x -free $OPT -o ksdsunld gen/KSDSUNLD.cbl
   cobc -m $OPT -o CEE3ABD.so /proj/harness/cobol/CEE3ABD.cbl
-  for s in $STUBS; do cobc -m $OPT -o "$s.so" "/proj/harness/cobol/$s.cbl"; done
+  for s in $STUBS; do cobc -m $OPT $GC_FLAGS -o "$s.so" "/proj/harness/cobol/$s.cbl"; done
   # ASSIGN 이름은 메인프레임처럼 DD 이름으로 해석한다. 기본값(dynamic)은 ASSIGN 이름을 암묵 변수로 만들어
   # 서브프로그램을 부르는 프로그램이 끝날 때 SIGSEGV 가 난다 (CBACT01C → COBDATFT, GnuCOBOL 3.1.2 실측)
   OPT="$OPT -fassign-clause=external"
+  POPT="$OPT $GC_FLAGS"  # 검증 대상 프로그램(과 같이 변환되는 서브프로그램)만 옵션을 받는다
+  INC="-I /proj/$CD/cpy"
+  [ -n "$SUBSRC" ] && INC="$INC -I /proj/$SUBSRC"
+  for sp in $SUBPATHS; do s="$(basename "${sp%.*}")"; cobc -m $POPT $INC -o "$s.so" "/proj/$sp"; done
   if [ "$USING" = USING ]; then
     cobc -x $OPT -o runparm /proj/harness/cobol/RUNPARM.cbl
-    cobc -m $OPT -I /proj/vendor/carddemo/app/cpy -o $PROG.so /proj/vendor/carddemo/app/cbl/$PROG.cbl
+    cobc -m $POPT $INC -o $PROG.so /proj/$CD/cbl/$PROG.cbl
     RUN="./runparm $PROG $PARM"
   else
-    cobc -x $OPT -I /proj/vendor/carddemo/app/cpy -o prog /proj/vendor/carddemo/app/cbl/$PROG.cbl
+    cobc -x $POPT $INC -o prog /proj/$CD/cbl/$PROG.cbl
     RUN="./prog"
   fi
   ./ksdsload > load.log
@@ -128,11 +169,14 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
 '
 
 echo "== [2/4] 변환 (COBOL → Java)"
-java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
+java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
 JSRC="$(ls "$W"/java/src/carddemo/batch/*.java)"
 CLS="$(basename "$JSRC" .java)"
+for s in $SUBS; do
+  java -cp build/converter c2j.conv.Main convert --src "$(sub_src "$s")" "${COPYS[@]}" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
+done
 for s in $STUBS; do
-  java -cp build/converter c2j.conv.Main convert --src "harness/cobol/$s.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
+  java -cp build/converter c2j.conv.Main convert --src "harness/cobol/$s.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
 done
 javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 

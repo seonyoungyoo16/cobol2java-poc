@@ -140,16 +140,14 @@ final class Approvals {
     /** 이 프로그램의 검증 실행과, 각 실행이 지금 변환본으로 돌았는지. */
     List<Map<String, Object>> runs(String id, Target t) throws IOException {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : ws.runs()) {
-            if (!id.equals(r.get("program"))) {
-                continue;
-            }
+        for (Map<String, Object> r : ws.runsOf(id)) {
+            String prog = (String) r.get("program");
             String ds = (String) r.get("dataset");
             Map<String, Object> x = new LinkedHashMap<>(r);
-            Map<String, Object> det = ws.run(id, ds);
+            Map<String, Object> det = ws.run(prog, ds);
             x.put("artifactDetails", det.get("artifactDetails"));
             x.put("missing", det.get("missing"));
-            String js = ws.runJavaSha(id, ds);
+            String js = ws.runJavaSha(prog, ds, id);
             x.put("javaSha", js);
             x.put("current", t.javaSha() != null && t.javaSha().equals(js));
             out.add(x);

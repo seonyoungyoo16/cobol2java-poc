@@ -214,7 +214,7 @@ public final class Assistant {
     }
 
     private long verificationRuns(String id) throws IOException {
-        return ws.runs().stream().filter(r -> id.equals(r.get("program"))).count();
+        return ws.runsOf(id).size();
     }
 
     /**
@@ -231,12 +231,10 @@ public final class Assistant {
         String currentSha = AuditLog.sha256(s.java().getBytes(StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder();
         int n = 0;
-        for (Map<String, Object> sum : ws.runs()) {
-            if (!s.id().equals(sum.get("program"))) {
-                continue;
-            }
+        for (Map<String, Object> sum : ws.runsOf(s.id())) {
+            String prog = (String) sum.get("program");
             String ds = (String) sum.get("dataset");
-            Map<String, Object> run = ws.run(s.id(), ds);
+            Map<String, Object> run = ws.run(prog, ds);
             n++;
             sb.append("### 데이터셋 ").append(ds).append('\n');
             String dir = (String) run.get("inputDir");
@@ -247,6 +245,9 @@ public final class Assistant {
             }
             if (run.get("missing") != null) {
                 sb.append("- 실행 전에 지운 파일(DD): ").append(run.get("missing")).append(" (파일 없음 경로 확인)\n");
+            }
+            if (sum.get("calledBy") != null) {
+                sb.append("- 호출 프로그램: ").append(prog).append(" (이 프로그램을 CALL 로 실행, 같은 변환기로 함께 변환해 원본과 비교)\n");
             }
             if (run.get("driver") != null) {
                 sb.append("- 호출 드라이버: ").append(run.get("driver")).append(" (이 프로그램을 CALL 로 실행)\n");
@@ -283,7 +284,7 @@ public final class Assistant {
                 sb.append("  - ").append(a.get("file")).append(": ").append(a.get("records")).append("레코드, ")
                         .append(Boolean.TRUE.equals(a.get("same")) ? "일치" : "불일치 (레코드 " + a.get("diffRecord") + ")").append('\n');
             }
-            String sha = ws.runJavaSha(s.id(), ds);
+            String sha = ws.runJavaSha(prog, ds, s.id());
             sb.append("- 실행한 Java: ").append(sha == null ? "확인 불가" : sha.equals(currentSha)
                     ? "지금 변환본과 같음" : "지금 변환본과 다름 (변환본이 바뀐 뒤 다시 실행하지 않음)").append('\n');
             sb.append('\n');

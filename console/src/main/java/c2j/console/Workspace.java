@@ -92,6 +92,9 @@ public final class Workspace {
         Map<String, List<Map<String, Object>>> runsByProgram = new LinkedHashMap<>();
         for (Map<String, Object> r : runs()) {
             runsByProgram.computeIfAbsent((String) r.get("program"), k -> new ArrayList<>()).add(r);
+            for (Object sub : (List<?>) r.get("subprograms")) {
+                runsByProgram.computeIfAbsent((String) sub, k -> new ArrayList<>()).add(r);
+            }
         }
         List<Map<String, Object>> list = new ArrayList<>();
         int lines = 0;
@@ -120,6 +123,8 @@ public final class Workspace {
             p.put("copybooks", new ArrayList<>(m.copybooks));
             p.put("calls", new ArrayList<>(m.calls));
             p.put("blockers", e.convertErrors().size());
+            // 막힘 유형(F-07): UNSUPPORTED·PLATFORM·DEFECT, 막는 항목이 없으면 null
+            p.put("blockerType", e.blocker() == null ? null : e.blocker().name());
             List<Map<String, Object>> pr = runsByProgram.getOrDefault(en.getKey(), List.of());
             p.put("runs", pr.size());
             String status;
@@ -219,6 +224,7 @@ public final class Workspace {
         x.put("feature", feature);
         x.put("message", message);
         x.put("summary", label(feature, message));
+        x.put("type", Inventory.classify(err).name()); // 막힘 유형(F-07): UNSUPPORTED·PLATFORM·DEFECT
         return x;
     }
 
@@ -240,6 +246,8 @@ public final class Workspace {
             case "ALTER" -> "ALTER 문";
             case "ACCEPT" -> "ACCEPT 문";
             case "FILE" -> "레코드에 없는 파일 키";
+            case Inventory.PLATFORM -> "주소 직접 접근 (플랫폼 종속)";
+            case Inventory.DEFECT -> "레코드 밖 RECORD KEY (원본 결함)";
             case "88" -> "FILLER의 88 조건";
             case "NEXT" -> "NEXT SENTENCE";
             case "SYNTAX" -> "구문 해석 실패";
@@ -258,7 +266,7 @@ public final class Workspace {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
         out.put("file", e.file());
-        String cobol = new String(Files.readAllBytes(a.file()), StandardCharsets.ISO_8859_1);
+        String cobol = displayText(Files.readAllBytes(a.file()));
         out.put("cobol", Arrays.asList(cobol.replace("\r", "").split("\n", -1)));
         if (cobol.endsWith("\n")) {
             @SuppressWarnings("unchecked")
@@ -294,6 +302,22 @@ public final class Workspace {
             out.put("java", null);
         }
         return out;
+    }
+
+    /**
+     * 화면에 보일 원본 글자. 원본이 올바른 UTF-8 이면 그대로 풀어 한글 주석이 보이게 하고,
+     * 아니면(EBCDIC 변환본·레거시 인코딩) 바이트를 한 글자씩 보이는 ISO-8859-1 로 둔다.
+     * 해시·크기 계산은 {@link #source(String)} 의 바이트 보존 문자열을 쓴다.
+     */
+    static String displayText(byte[] bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        }
     }
 
     /** AI 검토에 넘길 원본·변환본·막는 구문·카피북. */
@@ -391,10 +415,44 @@ public final class Workspace {
                     for (Path d : ds.sorted().toList()) {
                         Path rep = d.resolve("report.json");
                         if (Files.isRegularFile(rep) && NAME.matcher(d.getFileName().toString()).matches()) {
-                            out.add(summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep)));
+                            Map<String, Object> s = summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep));
+                            s.put("subprograms", subprograms(d));
+                            out.add(s);
                         }
                     }
                 }
+            }
+        }
+        return out;
+    }
+
+    /** 이 실행에서 함께 변환·실행한 서브프로그램 (verify.sh SUBS → subs.txt). 드라이버가 CALL 로 부르므로 그 프로그램의 검증으로도 센다. */
+    private static List<String> subprograms(Path runDir) throws IOException {
+        Path f = runDir.resolve("subs.txt");
+        List<String> out = new ArrayList<>();
+        if (Files.isRegularFile(f)) {
+            for (String w : Files.readString(f, StandardCharsets.UTF_8).trim().split("\\s+")) {
+                if (NAME.matcher(w).matches()) {
+                    out.add(w);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 이 프로그램을 실행한 검증: 프로그램 자신의 실행과, 이 프로그램을 서브프로그램으로 함께 실행한 드라이버의 실행.
+     * 드라이버 실행에는 calledBy(드라이버 이름)를 붙인다. program·dataset 은 실행 기록의 위치 그대로다.
+     */
+    public List<Map<String, Object>> runsOf(String id) throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : runs()) {
+            if (id.equals(r.get("program"))) {
+                out.add(r);
+            } else if (((List<?>) r.get("subprograms")).contains(id)) {
+                Map<String, Object> x = new LinkedHashMap<>(r);
+                x.put("calledBy", r.get("program"));
+                out.add(x);
             }
         }
         return out;
@@ -441,6 +499,11 @@ public final class Workspace {
 
     /** 이 실행에 쓰인 변환 Java(java/src 아래 .java 하나)의 SHA-256. 없으면 null. */
     public String runJavaSha(String program, String dataset) throws IOException {
+        return runJavaSha(program, dataset, program);
+    }
+
+    /** program/dataset 실행에서 target 프로그램(드라이버 자신 또는 함께 실행한 서브프로그램)의 변환 Java SHA-256. */
+    public String runJavaSha(String program, String dataset, String target) throws IOException {
         Path src = runDir(program, dataset).resolve("java/src");
         if (!Files.isDirectory(src)) {
             return null;
@@ -449,7 +512,7 @@ public final class Workspace {
             List<Path> js = st.filter(f -> f.toString().endsWith(".java")).toList();
             if (js.size() > 1) {
                 // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램이 함께 있다. 대상 클래스(CBSTM03B → Cbstm03b.java)만 본다.
-                String cls = program.replace("-", "").replace("_", "").toLowerCase(java.util.Locale.ROOT) + ".java";
+                String cls = target.replace("-", "").replace("_", "").toLowerCase(java.util.Locale.ROOT) + ".java";
                 js = js.stream().filter(f -> f.getFileName().toString().toLowerCase(java.util.Locale.ROOT).equals(cls)).toList();
             }
             return js.size() == 1 ? AuditLog.sha256(Files.readAllBytes(js.get(0))) : null;

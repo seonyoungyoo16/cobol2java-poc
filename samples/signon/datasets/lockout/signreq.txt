@@ -1,0 +1,11 @@
+L USER0005 Wrong#0001                                 20261207 100000
+L USER0005 Wrong#0002                                 20261207 100100
+L USER0005 Minseo@0505                                20261207 100200
+U USER0001 Seoyeon#1203                      USER0005 20261207 100300
+U ADMIN01  Wrong#Admin1                      USER0005 20261207 100400
+U ADMIN01  Adm!n2026#                        NOBODY   20261207 100500
+U ADMIN01  Adm!n2026#                        USER0004 20261207 100600
+U admin01  Adm!n2026#                        user0005 20261207 100700
+L USER0005 Minseo@0505                                20261207 100800
+U ADMIN01  Adm!n2026#                        USER0003 20261207 100900
+L USER0003 Harin&0303                                 20261207 101000

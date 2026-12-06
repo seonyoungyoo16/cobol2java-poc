@@ -1,0 +1,11 @@
+# 프로브	변형	옵션(빈 값 = 기본 gnucobol)
+TRUNC	std	
+TRUNC	bin	TRUNC=BIN
+TRUNC	ibm-bin	ibm,DISPSIGN=GNU,COLLATE=ASCII,TRUNC=BIN
+BINSIZE	gnu	
+BINSIZE	ibm	BINSIZE=2-4-8
+BINSIZE	ibm-bin	BINSIZE=2-4-8,TRUNC=BIN
+INIT	picture	
+INIT	low	INIT=LOW
+ZWB	yes	
+COLL	source	

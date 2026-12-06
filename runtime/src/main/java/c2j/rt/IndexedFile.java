@@ -50,10 +50,10 @@ public final class IndexedFile extends CobolFile {
             setStatus("41");
             return;
         }
-        data = new TreeMap<>();
+        data = new TreeMap<>(keyOrder());
         altIndex = new ArrayList<>();
         for (int i = 0; i < alternates.length; i++) {
-            altIndex.add(new TreeMap<>());
+            altIndex.add(new TreeMap<>(keyOrder()));
         }
         Path p = path();
         if (m != Mode.OUTPUT) {
@@ -195,5 +195,17 @@ public final class IndexedFile extends CobolFile {
         data.put(key, rec);
         dirty = true;
         setStatus("00");
+    }
+
+    /** 키 순서: 바이트 값(ASCII) 또는 COLLATE=EBCDIC 이면 cp037 코드 순서 (메인프레임 KSDS 와 같은 순서). */
+    private static java.util.Comparator<String> keyOrder() {
+        CobOptions o = CobOptions.current();
+        return o.collate == CobOptions.Collate.EBCDIC ? o::compareChars : java.util.Comparator.naturalOrder();
+    }
+
+    /** EXTERNAL 파일: 이 I/O 문장의 FILE STATUS 항목 (RT-41). */
+    public IndexedFile statusTo(Field f) {
+        useStatus(f);
+        return this;
     }
 }

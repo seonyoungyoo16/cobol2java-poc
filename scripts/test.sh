@@ -7,6 +7,6 @@ JUNIT=vendor/junit-platform-console-standalone-1.11.4.jar
 ./scripts/build.sh >/dev/null
 rm -rf build/test && mkdir -p build/test
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S=";" ;; *) S=":" ;; esac
-CP="build/runtime${S}build/converter${S}build/harness${S}build/console"
+CP="build/runtime${S}build/converter${S}build/harness${S}build/console${S}build/signon-server"
 javac -encoding UTF-8 -cp "$CP${S}$JUNIT" -d build/test $(find tests/src/test/java -name '*.java')
 java -jar "$JUNIT" execute --class-path "$CP${S}build/test" --scan-class-path --disable-banner --details=tree "$@"

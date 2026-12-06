@@ -63,9 +63,11 @@ public final class Compare {
     public static Result compare(Path a, Path b, int recLen) throws IOException {
         byte[] x = Files.exists(a) ? Files.readAllBytes(a) : new byte[0];
         byte[] y = Files.exists(b) ? Files.readAllBytes(b) : new byte[0];
-        boolean same = Files.exists(a) && Files.exists(b) && java.util.Arrays.equals(x, y);
+        // 양쪽 모두 파일을 만들지 않았으면(예: OPEN 하는 서브프로그램이 한 번도 불리지 않음) 같은 결과다
+        boolean neither = !Files.exists(a) && !Files.exists(b);
+        boolean same = neither || Files.exists(a) && Files.exists(b) && java.util.Arrays.equals(x, y);
         int records = recLen > 0 ? x.length / recLen : count(x, (byte) '\n');
-        String detail = "";
+        String detail = neither ? "not created on either side" : "";
         long diffOffset = -1;
         int diffRecord = -1;
         int diffInRecord = -1;

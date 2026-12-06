@@ -34,8 +34,9 @@ public final class ZonedField extends NumericField {
                     negative = true;
                 } else {
                     d = digitOf(c);
-                    // GnuCOBOL: 부호 없는 형태로 저장된 부호 필드를 읽으면 양수 오버펀치로 정규화한다.
-                    if (c >= '0' && c <= '9') {
+                    // GnuCOBOL·NUMPROC(NOPFD): 부호 없는 형태로 저장된 부호 필드를 읽으면 양수 오버펀치로 정규화한다.
+                    // NUMPROC(PFD) 는 부호를 고치지 않는다
+                    if (c >= '0' && c <= '9' && !CobOptions.current().numprocPfd) {
                         b[off + i] = (byte) POS.charAt(d);
                     }
                 }
@@ -101,6 +102,9 @@ public final class ZonedField extends NumericField {
     /** 숫자가 아닌 바이트가 든 정수 필드의 DISPLAY: 바이트 그대로, 'B'만 공백. 부호 필드는 앞에 부호, 마지막 자리는 오버펀치를 풀고 숫자가 아니면 '0'. */
     @Override
     public String displayText() {
+        if (CobOptions.current().dispSign != CobOptions.DispSign.GNU) {
+            return ibmDisplayText(CobOptions.current().dispSign);
+        }
         if (scale != 0 || !hasNonDigit()) {
             return super.displayText();
         }
@@ -119,6 +123,17 @@ public final class ZonedField extends NumericField {
             sb.append(c);
         }
         return signed ? (negative ? "-" : "+") + sb : sb.toString();
+    }
+
+    /** 존드는 오버펀치가 음수면 값이 0이어도 음수로 보낸다 (RT-33: '0000000000}' → '}' 유지). */
+    @Override
+    public boolean negativeForMove() {
+        return signed && NEG.indexOf((char) (area.bytes[off + len - 1] & 0xFF)) >= 0;
+    }
+
+    @Override
+    protected boolean keepsNegativeZero() {
+        return true;
     }
 
     private static int digitOf(char c) {
@@ -155,5 +170,14 @@ public final class ZonedField extends NumericField {
             }
         }
         return true;
+    }
+
+    /** IBM DISPSIGN=COMPAT: 존드 항목은 저장된 바이트(오버펀치 포함) 그대로 보인다. SEP 은 공통 규칙. */
+    @Override
+    protected String ibmDisplayText(CobOptions.DispSign mode) {
+        if (mode == CobOptions.DispSign.COMPAT) {
+            return raw();
+        }
+        return super.ibmDisplayText(mode);
     }
 }

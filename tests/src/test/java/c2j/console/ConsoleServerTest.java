@@ -39,7 +39,7 @@ class ConsoleServerTest {
     static void start() throws Exception {
         makeRun("CBACT02C", "carddemo", "START\nLINE A\nEND\n", "START\nLINE A\nEND\n");
         makeRun("CBTRN01C", "edge", "START\nCOULD NOT\nEND\n", "START\nCOULD N0T\n");
-        List<Path> src = List.of(CD.resolve("cbl/CBTRN03C.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
+        List<Path> src = List.of(CD.resolve("cbl/CBEXPORT.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
         makeRun("CBACT02C", "call", "OPEN" + NL, "OPEN" + NL);
         // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램의 Java 가 함께 남는다
         Path call = runs.resolve("CBACT02C/call");
@@ -96,9 +96,12 @@ class ConsoleServerTest {
             Map<String, Object> m = (Map<String, Object>) p;
             status.put((String) m.get("id"), (String) m.get("status"));
         }
-        assertEquals(Map.of("CBTRN03C", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
+        assertEquals(Map.of("CBEXPORT", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
         Map<String, Object> top = (Map<String, Object>) ((List<Object>) o.get("features")).get(0);
-        assertEquals("ALL 리터럴", top.get("summary"));
+        assertEquals("ACCEPT 문", top.get("summary"));
+        Map<String, Object> export = (Map<String, Object>) ((List<Object>) o.get("programs")).stream()
+                .filter(x -> "CBEXPORT".equals(((Map<String, Object>) x).get("id"))).findFirst().orElseThrow();
+        assertEquals("DEFECT", export.get("blockerType"), "blocker type (F-07)");
     }
 
     @Test
@@ -124,13 +127,28 @@ class ConsoleServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void blockedProgramReturnsBlockersInsteadOfJava() throws Exception {
-        Map<String, Object> p = json("/api/programs/CBTRN03C");
+        Map<String, Object> p = json("/api/programs/CBEXPORT");
         assertNull(p.get("java"));
         List<Object> b = (List<Object>) p.get("blockers");
-        assertEquals(10, b.size());
+        assertEquals(3, b.size());
         Map<String, Object> first = (Map<String, Object>) b.get(0);
-        assertEquals(48L, first.get("line"));
-        assertEquals(Boolean.FALSE, first.get("inSource"), "first blocker is in copybook CVTRA07Y");
+        assertEquals(175L, first.get("line"));
+        assertEquals(Boolean.TRUE, first.get("inSource"));
+        assertEquals("UNSUPPORTED", first.get("type"));
+        Map<String, Object> defect = (Map<String, Object>) b.get(2);
+        assertEquals(65L, defect.get("line"));
+        assertEquals("DEFECT", defect.get("type"));
+        assertEquals("레코드 밖 RECORD KEY (원본 결함)", defect.get("summary"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void blockerInsideACopybookIsMarkedOutsideTheSource() throws Exception {
+        Workspace online = new Workspace("CardDemo 온라인", List.of(CD.resolve("cbl/COACTVWC.cbl")), List.of(CD.resolve("cpy")),
+                runs.resolve("none"));
+        List<Map<String, Object>> b = (List<Map<String, Object>>) online.program("COACTVWC").get("blockers");
+        Map<String, Object> inCopy = b.stream().filter(x -> "CSSTRPFY.cpy".equals(x.get("file"))).findFirst().orElseThrow();
+        assertEquals(Boolean.FALSE, inCopy.get("inSource"), "blocker is in copybook CSSTRPFY");
     }
 
     @Test

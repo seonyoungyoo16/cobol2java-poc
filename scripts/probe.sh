@@ -16,7 +16,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w /tmp -e SET="$SET" "$
   set -e
   for src in /proj/harness/probes/$SET/*.cbl; do
     name=$(basename "$src" .cbl)
-    cobc -x -fsign=EBCDIC -o "$name" "$src"
+    cobc -x -fsign=EBCDIC -I /proj/harness/probes/$SET -o "$name" "$src"
     set +e
     ./"$name" > "/proj/test-data/golden/probes/$SET/$name.txt" 2> "$name.err"
     rc=$?

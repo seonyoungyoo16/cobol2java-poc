@@ -156,6 +156,9 @@ public final class JavaGenerator {
             fieldVar.put(d, unique(camel(d.name)));
         }
         for (DataItem c : d.conditions) {
+            if (c.name == null) {
+                continue;
+            }
             condMethod.put(c, unique(camel(c.name)));
         }
         for (DataItem c : d.children) {
@@ -180,7 +183,14 @@ public final class JavaGenerator {
             if (root.section == DataItem.Section.LINKAGE) {
                 continue;
             }
-            if (areaVar.containsKey(root)) {
+            if (root.special) {
+                // RETURN-CODE: 실행 단위가 나눠 쓰는 런타임 영역 (RT-32)
+                out.append("    private final Area ").append(areaVar.get(root)).append(" = Cob.returnCodeArea();\n");
+            } else if (areaVar.containsKey(root) && externalKey(root) != null) {
+                // EXTERNAL: 실행 단위의 같은 이름 영역을 나눠 쓴다 (RT-41)
+                out.append("    private final Area ").append(areaVar.get(root)).append(" = Cob.externalArea(")
+                        .append(javaString(externalKey(root))).append(", ").append(areaSize.get(root)).append(");\n");
+            } else if (areaVar.containsKey(root)) {
                 out.append("    private final Area ").append(areaVar.get(root)).append(" = new Area(")
                         .append(areaSize.get(root)).append(");\n");
             }
@@ -225,26 +235,52 @@ public final class JavaGenerator {
                     for (int i = 0; i < f.alternateKeys.size(); i++) {
                         keys.append(", ").append(keySpec(f, f.alternateKeys.get(i), f.alternateDuplicates.get(i)));
                     }
-                    out.append("    private final IndexedFile ").append(fileVar.get(f.name)).append(" = new IndexedFile(\"")
-                            .append(f.name).append("\", \"").append(assign).append("\", ").append(area).append(", ")
-                            .append(status).append(", ").append(f.recordLength).append(", Access.").append(access)
-                            .append(", ").append(keys).append(");\n");
+                    String create = "new IndexedFile(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
+                            + f.recordLength + ", Access." + access + ", " + keys + ")";
+                    out.append("    private final IndexedFile ").append(fileVar.get(f.name)).append(" = ")
+                            .append(externalFile(f, create)).append(";\n");
                 }
                 case "SEQUENTIAL", "LINE SEQUENTIAL" -> {
                     String cls = org.equals("SEQUENTIAL") ? "SequentialFile" : "LineSequentialFile";
-                    out.append("    private final ").append(cls).append(' ').append(fileVar.get(f.name)).append(" = new ")
-                            .append(cls).append("(\"").append(f.name).append("\", \"").append(assign).append("\", ")
-                            .append(area).append(", ").append(status).append(", ").append(f.recordLength).append(")")
-                            .append(varying(f, org)).append(";\n");
+                    String create = "new " + cls + "(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
+                            + f.recordLength + ")" + varying(f, org);
+                    out.append("    private final ").append(cls).append(' ').append(fileVar.get(f.name)).append(" = ")
+                            .append(externalFile(f, create)).append(";\n");
                 }
                 default -> errors.add(f.at.where() + " [FILE] ORGANIZATION " + org + " is not supported");
             }
         }
-        out.append("\n    public ").append(className).append("() {\n        initStorage();\n    }\n\n");
+        out.append("\n    public ").append(className).append("() {\n");
+        String optSpec = runtimeOptionsSpec();
+        if (optSpec != null) {
+            // 컴파일 옵션 (docs/spec/compile-options.md): 원본이 이 옵션으로 컴파일된 것처럼 동작한다
+            out.append("        CobOptions.use(CobOptions.parse(").append(javaString(optSpec)).append("));\n");
+        }
+        out.append("        initStorage();\n    }\n\n");
         out.append("    private void initStorage() {\n");
+        if (m.options.initLow()) {
+            // INIT=LOW: VALUE 없는 항목은 X'00' (GnuCOBOL -fdefaultbyte=0)
+            for (DataItem root : m.roots) {
+                if ((root.section == DataItem.Section.WORKING || root.section == DataItem.Section.LOCAL) && root.redefines == null
+                        && !root.special && !root.external && areaVar.get(root) != null) {
+                    out.append("        ").append(areaVar.get(root)).append(".fill((byte) 0);\n");
+                }
+            }
+        }
         for (DataItem root : m.roots) {
-            if ((root.section == DataItem.Section.WORKING || root.section == DataItem.Section.LOCAL) && root.redefines == null) {
-                initItem(out, root, areaVar.get(root));
+            if ((root.section == DataItem.Section.WORKING || root.section == DataItem.Section.LOCAL) && root.redefines == null
+                    && !root.special) {
+                if (root.external) {
+                    // EXTERNAL: 영역을 처음 만든 프로그램만 초기화한다 (GnuCOBOL cob_initial_external 과 같음)
+                    out.append("        if (Cob.externalFirstUse(").append(javaString(externalKey(root))).append(")) {\n");
+                    if (m.options.initLow()) {
+                        out.append("        ").append(areaVar.get(root)).append(".fill((byte) 0);\n");
+                    }
+                    initItem(out, root, areaVar.get(root));
+                    out.append("        }\n");
+                } else {
+                    initItem(out, root, areaVar.get(root));
+                }
             }
         }
         out.append("    }\n\n");
@@ -291,6 +327,31 @@ public final class JavaGenerator {
         return ".varying(" + Math.max(f.minLength, 1) + ", " + max + ", " + fieldVar.get(len) + ")";
     }
 
+    /** EXTERNAL 영역의 실행 단위 이름: 01/77 EXTERNAL 은 항목 이름, EXTERNAL 파일의 레코드는 "FILE 파일이름". 아니면 null. */
+    private String externalKey(DataItem root) {
+        if (root.external) {
+            return root.name;
+        }
+        if (root.fileName != null && m.files.get(root.fileName).external) {
+            return "FILE " + root.fileName;
+        }
+        return null;
+    }
+
+    /** FD EXTERNAL: 파일 연결을 실행 단위가 나눠 쓴다. 처음 부른 프로그램이 만든다 (RT-41). */
+    private static String externalFile(FileDef f, String create) {
+        return f.external ? "Cob.externalFile(" + javaString(f.name) + ", () -> " + create + ")" : create;
+    }
+
+    /** I/O 문장에서 파일을 가리키는 식. EXTERNAL 파일은 이 프로그램의 FILE STATUS 항목으로 상태를 받게 한다. */
+    private String fileExpr(String name) {
+        FileDef f = m.files.get(name);
+        if (f == null || !f.external) {
+            return fileVar.get(name);
+        }
+        return fileVar.get(name) + ".statusTo(" + (f.status == null ? "null" : statusRef(f)) + ")";
+    }
+
     private String statusRef(FileDef f) {
         DataItem s = findByName(f.status, null);
         if (s == null || fieldVar.get(s) == null) {
@@ -309,7 +370,10 @@ public final class JavaGenerator {
             }
         }
         if (k == null) {
-            errors.add(f.at.where() + " [FILE] key not found in record: " + keyName);
+            // 표준상 RECORD KEY 는 그 파일의 레코드 안 항목이어야 한다. 원본 컴파일러(GnuCOBOL)도 거부하는 원본 결함 (CBEXPORT·CBIMPORT)
+            DataItem elsewhere = findByName(keyName, null);
+            errors.add(f.at.where() + " [" + Inventory.DEFECT + "] RECORD KEY " + keyName + " is not a field of file "
+                    + f.name + "'s record" + (elsewhere == null ? " (not defined)" : " (defined in " + elsewhere.section + ")"));
             return "new KeySpec(0, 0, false)";
         }
         return "new KeySpec(" + k.offset + ", " + k.length + ", " + dup + ")";
@@ -398,7 +462,10 @@ public final class JavaGenerator {
     /** 표 원소 접근 메서드: private AlphaField nm(int s_1) { return new AlphaField("NM", area, 4 + Cob.sub(s_1, 4, "NM") * 3, 3); } */
     private void emitAccessor(DataItem d, String area) {
         List<String> ps = params(dims(d).size());
-        String[] decl = fieldDecl(d, area, offsetExpr(d, ps, true));
+        String off = m.options.subscriptCheck() ? offsetExpr(d, ps, true)
+                // SSRANGE=NO: 첨자는 검사하지 않고, 원소가 01 영역 밖으로 나갈 때만 멈춘다 (원본은 그 밖의 메모리를 읽는다)
+                : "Cob.within(" + offsetExpr(d, ps, false) + ", " + d.length + ", " + area + ", \"" + d.displayName() + "\")";
+        String[] decl = fieldDecl(d, area, off);
         if (decl == null) {
             return; // 지원하지 않는 항목 종류: 참조될 때 오류
         }
@@ -471,6 +538,9 @@ public final class JavaGenerator {
     }
 
     /** off 는 Area 안의 시작 위치를 내는 Java 식 (표 원소면 첨자로 계산하는 식). */
+    /** 런타임 EditedField 가 다루는 PICTURE 기호. */
+    private static final String EDIT_SYMBOLS = "9Z*,.B0/+-CRDB$V";
+
     private String[] fieldDecl(DataItem d, String area, String off) {
         String name = "\"" + d.displayName() + "\"";
         if (d.isGroup()) {
@@ -485,10 +555,19 @@ public final class JavaGenerator {
             }
             String args = name + ", " + area + ", " + off + ", " + d.pic.digits() + ", " + d.pic.scale() + ", " + d.pic.signed();
             return switch (d.usage) {
-                case BINARY, COMP5 -> new String[]{"BinaryField", "new BinaryField(" + args + ")"};
+                case BINARY, COMP5 -> d.length == binaryIbmSize(d.pic.digits())
+                        ? new String[]{"BinaryField", "new BinaryField(" + args + ")"}
+                        : new String[]{"BinaryField", "new BinaryField(" + name + ", " + area + ", " + off + ", " + d.length + ", "
+                        + d.pic.digits() + ", " + d.pic.scale() + ", " + d.pic.signed() + ")"}; // BINSIZE
                 case PACKED -> new String[]{"PackedField", "new PackedField(" + args + ")"};
                 default -> new String[]{"ZonedField", "new ZonedField(" + args + ")"};
             };
+        }
+        if (d.pic.category() == Pic.Category.NUMERIC_EDITED && !d.justified && d.usage == DataItem.Usage.DISPLAY
+                && Pic.expand(d.pic.text()).chars().allMatch(c -> EDIT_SYMBOLS.indexOf(c) >= 0)) {
+            // 편집 숫자 (RT-37)
+            return new String[]{"EditedField", "new EditedField(" + name + ", " + area + ", " + off + ", " + d.length + ", "
+                    + javaString(Pic.expand(d.pic.text())) + ")"};
         }
         if (d.pic.category() == Pic.Category.NUMERIC_EDITED || d.pic.category() == Pic.Category.ALPHANUMERIC_EDITED || d.justified) {
             return null;
@@ -552,6 +631,19 @@ public final class JavaGenerator {
         initBody(out, d, subs, ind);
     }
 
+    private static int binaryIbmSize(int digits) {
+        return digits <= 4 ? 2 : digits <= 9 ? 4 : 8;
+    }
+
+    /** 생성자에서 런타임에 알릴 옵션. 기본값이고 소스에 비교 순서 절도 없으면 null (아무것도 내지 않는다). */
+    private String runtimeOptionsSpec() {
+        CompileOptions o = m.options;
+        if (m.collateEbcdic && !o.get("COLLATE").equals("EBCDIC")) {
+            o = CompileOptions.parse(o.spec() + ",COLLATE=EBCDIC");
+        }
+        return o.isDefault() ? null : o.spec();
+    }
+
     private void initBody(StringBuilder out, DataItem d, List<String> subs, String ind) {
         String ref = elemExpr(d, subs);
         if (d.value != null) {
@@ -563,6 +655,9 @@ public final class JavaGenerator {
             return;
         }
         if (d.isElementary()) {
+            if (m.options.initLow()) {
+                return; // 영역 전체를 X'00' 으로 채웠다
+            }
             if (d.pic != null && d.pic.isNumeric() && ref != null) {
                 if (d.usage == DataItem.Usage.DISPLAY) {
                     out.append(ind).append(ref).append(".fill((byte) '0');\n");
@@ -734,12 +829,12 @@ public final class JavaGenerator {
                         case "I-O" -> "IO";
                         default -> "EXTEND";
                     };
-                    line(fileVar.get(it.file()) + ".open(Mode." + mode + ");");
+                    line(fileExpr(it.file()) + ".open(Mode." + mode + ");");
                 }
             }
             case Close c -> {
                 for (String f : c.files()) {
-                    line(fileVar.get(f) + ".close();");
+                    line(fileExpr(f) + ".close();");
                 }
             }
             case StringStmt st -> {
@@ -775,7 +870,21 @@ public final class JavaGenerator {
                     }
                     sb.append(", ").append(operand(e));
                 }
-                line(sb.append(");").toString());
+                sb.append(")");
+                if (c.onException() != null || c.notOnException() != null) {
+                    // 피호출 프로그램을 찾지 못하면 ON EXCEPTION (RT-40)
+                    line("if (!" + sb.toString().replaceFirst("^callProgram\\(", "callProgramIfAvailable(") + ") {");
+                    indent++;
+                    stmts(c.onException());
+                    indent--;
+                    line("} else {");
+                    indent++;
+                    stmts(c.notOnException());
+                    indent--;
+                    line("}");
+                } else {
+                    line(sb + ";");
+                }
             }
             case Initialize in -> {
                 for (Ref r : in.targets()) {
@@ -799,6 +908,16 @@ public final class JavaGenerator {
                 }
             }
             case Evaluate ev -> evaluate(ev);
+            case Sentence st -> {
+                // NEXT SENTENCE 가 있는 문장: 이름 붙은 블록. NEXT SENTENCE 는 블록 밖(마침표 뒤)으로 나간다 (RT-35)
+                line("sentence" + st.id() + ": {");
+                indent++;
+                stmts(st.body());
+                indent--;
+                line("}");
+            }
+            // if (true): 뒤에 문장이 이어져도 Java 의 '도달할 수 없는 문장' 오류가 나지 않게 한다
+            case NextSentence ns -> line("if (true) break sentence" + ns.sentence() + "; // NEXT SENTENCE");
             case Unsupported u -> err(u.at(), u.verb(), u.reason());
         }
     }
@@ -984,7 +1103,7 @@ public final class JavaGenerator {
 
     private void read(Read r) {
         FileDef f = m.files.get(r.file());
-        String fv = fileVar.get(r.file());
+        String fv = fileExpr(r.file());
         if (r.key() != null) {
             int idx = -1;
             if (r.key().item() != null && r.key().item().name != null) {
@@ -1032,7 +1151,7 @@ public final class JavaGenerator {
     }
 
     private void writeLike(DataItem record, Expr from, List<Stmt> invalid, List<Stmt> notInvalid, String op, Token at) {
-        String fv = fileVar.get(record.fileName);
+        String fv = fileExpr(record.fileName);
         if (from != null) {
             line("Cob.move(" + operand(from) + ", " + fieldVar.get(record) + ");");
         }
@@ -1088,19 +1207,19 @@ public final class JavaGenerator {
 
     private void evaluate(Evaluate ev) {
         boolean first = true;
+        boolean multi = ev.subjects().size() > 1;
         for (When w : ev.whens()) {
             List<String> terms = new ArrayList<>();
-            for (Object mt : w.matches()) {
-                if (ev.subject() instanceof String) {
-                    terms.add(cond((Cond) mt));
-                } else if ("ANY".equals(mt)) {
-                    terms.add("true");
-                } else if (mt instanceof Range rg) {
-                    String s = operand((Expr) ev.subject());
-                    terms.add("(Cob.cmp(" + s + ", " + operand(rg.lo()) + ") >= 0 && Cob.cmp(" + s + ", " + operand(rg.hi()) + ") <= 0)");
-                } else {
-                    terms.add("Cob.eq(" + operand((Expr) ev.subject()) + ", " + operand((Expr) mt) + ")");
+            for (List<Object> tuple : w.matches()) {
+                List<String> parts = new ArrayList<>();
+                for (int k = 0; k < tuple.size(); k++) {
+                    String t = whenTerm(ev.subjects().get(k), tuple.get(k));
+                    if (!t.equals("true")) {
+                        parts.add(t);
+                    }
                 }
+                String all = parts.isEmpty() ? "true" : String.join(" && ", parts);
+                terms.add(multi && parts.size() > 1 && w.matches().size() > 1 ? "(" + all + ")" : all);
             }
             line((first ? "if (" : "} else if (") + String.join(" || ", terms) + ") {");
             first = false;
@@ -1123,6 +1242,27 @@ public final class JavaGenerator {
         }
     }
 
+    /** EVALUATE 선택 주체 하나와 선택 대상 하나의 비교식. */
+    private String whenTerm(Object subject, Object mt) {
+        if ("ANY".equals(mt)) {
+            return "true";
+        }
+        if (mt instanceof NotMatch nm) {
+            return "!(" + whenTerm(subject, nm.match()) + ")";
+        }
+        if ("TRUE".equals(subject)) {
+            return cond((Cond) mt);
+        }
+        if ("FALSE".equals(subject)) {
+            return "!(" + cond((Cond) mt) + ")";
+        }
+        String s = operand((Expr) subject);
+        if (mt instanceof Range rg) {
+            return "(Cob.cmp(" + s + ", " + operand(rg.lo()) + ") >= 0 && Cob.cmp(" + s + ", " + operand(rg.hi()) + ") <= 0)";
+        }
+        return "Cob.eq(" + s + ", " + operand((Expr) mt) + ")";
+    }
+
     // ================================================================ 식·조건
 
     private String numConst(String text) {
@@ -1134,6 +1274,7 @@ public final class JavaGenerator {
             case NumLit n -> numConst(n.text());
             case StrLit s -> javaString(s.text());
             case Fig f -> "Figurative." + f.name();
+            case AllLit a -> "new AllLiteral(" + javaString(a.text()) + ")";
             default -> {
                 errors.add("[VALUE] unsupported literal " + e);
                 yield "null";
@@ -1162,6 +1303,7 @@ public final class JavaGenerator {
             case NumLit n -> numConst(n.text());
             case StrLit s -> javaString(s.text());
             case Fig f -> "Figurative." + f.name();
+            case AllLit a -> "new AllLiteral(" + javaString(a.text()) + ")";
             case Func fn -> func(fn);
             case Bin b -> num(b);
             case Neg n -> num(n);
@@ -1171,6 +1313,19 @@ public final class JavaGenerator {
     private String func(Func fn) {
         if (fn.name().equals("CURRENT-DATE") && fn.args().isEmpty()) {
             return "Cob.currentDate()";
+        }
+        if (fn.name().equals("MOD") && fn.args().size() == 2) {
+            return "Cob.mod(" + num(fn.args().get(0)) + ", " + num(fn.args().get(1)) + ")";
+        }
+        // RT-38
+        if (fn.name().equals("UPPER-CASE") && fn.args().size() == 1) {
+            return "Cob.upperCase(" + operand(fn.args().get(0)) + ")";
+        }
+        if (fn.name().equals("LOWER-CASE") && fn.args().size() == 1) {
+            return "Cob.lowerCase(" + operand(fn.args().get(0)) + ")";
+        }
+        if (fn.name().equals("INTEGER-OF-DATE") && fn.args().size() == 1) {
+            return "Cob.integerOfDate(" + num(fn.args().get(0)) + ")";
         }
         errors.add("[FUNCTION] FUNCTION " + fn.name() + " is not supported");
         return "null";
@@ -1190,6 +1345,7 @@ public final class JavaGenerator {
                 default -> "Cob.pow(" + num(b.left()) + ", " + num(b.right()) + ")";
             };
             case Neg n -> num(n.inner()) + ".negate()";
+            case Func fn when fn.name().equals("MOD") || fn.name().equals("INTEGER-OF-DATE") -> func(fn);
             default -> {
                 errors.add("[EXPR] non-numeric value in arithmetic: " + e);
                 yield "BigDecimal.ZERO";

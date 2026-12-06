@@ -14,6 +14,14 @@ PROG="$2"
 NAME="$3"
 IN="${4:-vendor/carddemo/app/data/ASCII}"
 IMAGE="c2j-gnucobol:3"
+# OPTIONS: 컴파일 옵션 프로필 (docs/spec/compile-options.md). 변환은 --options 로, 원본은 같은 뜻의 GnuCOBOL 플래그로 컴파일한다.
+OPTIONS="${OPTIONS:-}"
+CONV_OPTS=()
+GC_FLAGS=""
+if [ -n "$OPTIONS" ]; then
+  CONV_OPTS=(--options "$OPTIONS")
+  GC_FLAGS="$(java -cp build/converter c2j.conv.Main options-flags "$OPTIONS")"
+fi
 CD=vendor/carddemo/app
 ASCII="$CD/data/ASCII"
 W="out/verify/$PROG/$NAME"
@@ -32,7 +40,8 @@ data_file() {
 rm -rf "$W"
 mkdir -p "$W/input" "$W/cobol" "$W/java"
 SPEC="$W/files.tsv"
-java -cp build/converter c2j.conv.Main files --src "$SRC" --copy "$CD/cpy" --out "$SPEC"
+java -cp build/converter c2j.conv.Main files --src "$SRC" --copy "$CD/cpy" --out "$SPEC" "${CONV_OPTS[@]}"
+if [ -n "$OPTIONS" ]; then echo "options: $OPTIONS" > "$W/options.txt"; echo "gnucobol: $GC_FLAGS" >> "$W/options.txt"; fi
 echo "$IN" > "$W/input-dir.txt"
 echo "$DRIVER" > "$W/driver.txt"
 
@@ -63,14 +72,15 @@ python harness/gen_ksds_utils.py "$SPEC" "$W/cobol/gen"
 
 echo "== [1/4] 원본 COBOL 실행 (GnuCOBOL, Docker) — $DRV → $PROG"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
-  -e PROG="$PROG" -e DRV="$DRV" -e DRIVER="$DRIVER" -e SRC="$SRC" -e COB_ENV="$COB_ENV" "$IMAGE" bash -c '
+  -e PROG="$PROG" -e DRV="$DRV" -e DRIVER="$DRIVER" -e SRC="$SRC" -e COB_ENV="$COB_ENV" -e GC_FLAGS="$GC_FLAGS" "$IMAGE" bash -c '
   set -e
-  OPT="-fsign=EBCDIC"
+  # 탭 들여쓰기 카피북(CUSTREC.cpy)은 변환기(Lexer: 탭→공백 4)와 같은 폭으로 읽는다
+  OPT="-fsign=EBCDIC -ftab-width=4"
   export $COB_ENV
   cobc -x -free $OPT -o ksdsload gen/KSDSLOAD.cbl
   # ASSIGN 이름은 메인프레임처럼 DD 이름으로 해석한다 (기본값 dynamic 은 ASSIGN 이름을 암묵 변수로 만들어
   # USING 이 있는 피호출 프로그램에서 두 번째 CALL 부터 SIGSEGV 가 난다: GnuCOBOL 3.1.2 실측)
-  OPT="$OPT -fassign-clause=external"
+  OPT="$OPT -fassign-clause=external $GC_FLAGS"  # 드라이버와 서브프로그램 모두 같은 옵션
   cobc -m $OPT -I /proj/vendor/carddemo/app/cpy -o $PROG.so /proj/$SRC
   cobc -x $OPT -o drv /proj/$DRIVER
   ./ksdsload > load.log
@@ -83,8 +93,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
 '
 
 echo "== [2/4] 변환 (COBOL → Java): $PROG, $DRV"
-java -cp build/converter c2j.conv.Main convert --src "$SRC" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
-java -cp build/converter c2j.conv.Main convert --src "$DRIVER" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
+java -cp build/converter c2j.conv.Main convert --src "$SRC" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
+java -cp build/converter c2j.conv.Main convert --src "$DRIVER" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
 javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 CLS="${DRV:0:1}$(echo "${DRV:1}" | tr "A-Z" "a-z")"
 

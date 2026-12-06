@@ -27,6 +27,21 @@ public final class Main {
         List<Path> copy = new ArrayList<>();
         Path out = null;
         String pkg = "c2j.generated";
+        CompileOptions opts = CompileOptions.DEFAULT;
+        if (cmd.equals("options-flags")) {
+            // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
+            try {
+                CompileOptions o = CompileOptions.parse(args.length > 1 ? args[1] : "");
+                System.out.println(o.gnuCobolFlags());
+                for (String w : o.unverifiable()) {
+                    System.err.println("note: " + w);
+                }
+                System.exit(0);
+            } catch (IllegalArgumentException e) {
+                System.err.println("options: " + e.getMessage());
+                System.exit(1);
+            }
+        }
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
                 case "--src" -> {
@@ -37,6 +52,14 @@ public final class Main {
                 case "--copy" -> copy.add(Path.of(args[++i]));
                 case "--out" -> out = Path.of(args[++i]);
                 case "--package" -> pkg = args[++i];
+                case "--options" -> {
+                    try {
+                        opts = CompileOptions.parse(args[++i]);
+                    } catch (IllegalArgumentException e) {
+                        System.err.println("options: " + e.getMessage());
+                        System.exit(1);
+                    }
+                }
                 default -> {
                     System.err.println("unknown option " + args[i]);
                     System.exit(1);
@@ -48,9 +71,9 @@ public final class Main {
             System.exit(1);
         }
         switch (cmd) {
-            case "inventory" -> System.exit(inventory(src, copy, out));
-            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg));
-            case "files" -> System.exit(files(src.get(0), copy, out));
+            case "inventory" -> System.exit(inventory(src, copy, out, opts));
+            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts));
+            case "files" -> System.exit(files(src.get(0), copy, out, opts));
             default -> {
                 usage();
                 System.exit(1);
@@ -60,10 +83,16 @@ public final class Main {
 
     private static void usage() {
         System.err.println("usage: c2j inventory --src <dir|files> --copy <dir> --out <report.md>");
-        System.err.println("       c2j convert --src <file.cbl> --copy <dir> --out <dir> [--package name]");
+        System.err.println("       c2j convert --src <file.cbl> --copy <dir> --out <dir> [--package name] [--options spec]");
+        System.err.println("       c2j options-flags <spec>   (GnuCOBOL flags for the same options)");
+        System.err.println("  spec: gnucobol | ibm | NAME=VALUE,...  (docs/spec/compile-options.md)");
     }
 
     static int inventory(List<Path> src, List<Path> copy, Path out) throws IOException {
+        return inventory(src, copy, out, CompileOptions.DEFAULT);
+    }
+
+    static int inventory(List<Path> src, List<Path> copy, Path out, CompileOptions opts) throws IOException {
         List<Path> files = new ArrayList<>();
         for (Path s : src) {
             if (Files.isDirectory(s)) {
@@ -77,7 +106,7 @@ public final class Main {
         }
         List<Inventory.Entry> entries = new ArrayList<>();
         for (Path f : files) {
-            entries.add(Inventory.analyze(f, copy));
+            entries.add(Inventory.analyze(f, copy, opts));
         }
         String report = Inventory.report(entries);
         if (out.getParent() != null) {
@@ -94,9 +123,13 @@ public final class Main {
      * 동등성 검증 하네스용 파일 명세 (TSV): 파일 ASSIGN 조직 접근 레코드길이 주키(off:len) 보조키(off:len,..|-) OPEN모드(,) USING여부
      */
     static int files(Path source, List<Path> copy, Path out) throws IOException {
+        return files(source, copy, out, CompileOptions.DEFAULT);
+    }
+
+    static int files(Path source, List<Path> copy, Path out, CompileOptions opts) throws IOException {
         Lexer lx = new Lexer(copy);
         lx.lexFile(source);
-        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString());
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
         java.util.Map<String, java.util.Set<String>> modes = new java.util.LinkedHashMap<>();
         java.util.List<Ast.Stmt> all = new ArrayList<>(m.mainBody);
         m.paragraphs.forEach(p -> all.addAll(p.body()));
@@ -156,11 +189,16 @@ public final class Main {
                     collectOpens(i.otherwise(), modes);
                 }
                 case Ast.Perform p -> collectOpens(p.body(), modes);
+                case Ast.Sentence st -> collectOpens(st.body(), modes);
                 case Ast.Read r -> {
                     collectOpens(r.invalid(), modes);
                     collectOpens(r.notInvalid(), modes);
                     collectOpens(r.atEnd(), modes);
                     collectOpens(r.notAtEnd(), modes);
+                }
+                case Ast.Call c -> {
+                    collectOpens(c.onException(), modes);
+                    collectOpens(c.notOnException(), modes);
                 }
                 case Ast.Evaluate e -> {
                     e.whens().forEach(w -> collectOpens(w.body(), modes));
@@ -173,9 +211,16 @@ public final class Main {
     }
 
     static int convert(Path source, List<Path> copy, Path outDir, String pkg) throws IOException {
+        return convert(source, copy, outDir, pkg, CompileOptions.DEFAULT);
+    }
+
+    static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts) throws IOException {
         Lexer lx = new Lexer(copy);
         lx.lexFile(source);
-        CobolProgramModel model = Parser.parse(lx, source.getFileName().toString());
+        CobolProgramModel model = Parser.parse(lx, source.getFileName().toString(), opts);
+        for (String w : opts.unverifiable()) {
+            System.err.println("convert: note: " + w);
+        }
         JavaGenerator.Result r = new JavaGenerator(model, pkg).generate();
         if (!r.ok()) {
             System.err.println("convert: " + model.programId + " cannot be converted (" + r.errors().size() + " issues)");

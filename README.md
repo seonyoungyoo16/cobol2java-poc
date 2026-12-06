@@ -15,7 +15,7 @@ COBOL 소스 + COPYBOOK
    └─ 같은 입력 ─▶ 변환된 Java 실행                 ─┴▶ harness Compare: SYSOUT·출력 파일·갱신 파일 바이트 비교
 ```
 
-## 현재 결과 (2026-12-05, Windows 11 로컬 + Docker Desktop)
+## 현재 결과 (2026-12-06, Windows 11 로컬 + Docker Desktop)
 
 | 항목 | 결과 |
 |---|---|
@@ -27,9 +27,12 @@ COBOL 소스 + COPYBOOK
 | 서브프로그램 CBSTM03B | GO TO·마침표로 닫는 EVALUATE·프로그램 간 CALL 지원 후 변환 가능. CBSTM03A처럼 `CALL 'CBSTM03B'`를 부르는 드라이버(`harness/drivers/DRV03B.cbl`)를 원본·변환본 양쪽에서 실행해 SYSOUT 520줄·rc **바이트 일치** (파일 4개 OPEN·CLOSE, 교차참조 50건 순차 읽기, 고객·계좌 키 읽기 100건, 없는 키 23, 파일 끝 10, 거래 300건 순차 읽기, 모르는 DD·동작) |
 | 표(OCCURS)·CBACT01C | IBM 레퍼런스 규칙 12개를 표로 정리(`docs/spec/occurs.md`)하고 규칙별 GnuCOBOL 프로브 5개와 **바이트 일치**. CBACT01C(표·가변 길이 레코드·`CALL 'COBDATFT'`)를 원본과 실행 비교해 SYSOUT 752줄·rc·OUTFILE 50건·ARRYFILE 50건·VBRCFILE 36건 **모두 바이트 일치** |
 | 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
-| 테스트 | JUnit 126개 통과 (런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 검토 요청에 붙는 런타임 규칙·검증 기록·AI 게이트웨이), 화면 e2e 10개 |
+| 테스트 | JUnit 184개 통과 (COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·SSRANGE·컴파일 옵션·로그인 서비스 포함, 배치 보강 프로브 5개(RT-32~37)·인벤토리 막힘 유형·런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 검토 요청에 붙는 런타임 규칙·검증 기록·AI 게이트웨이), 화면 e2e 10개 |
 | 전환 콘솔 (Paritas) | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
-| 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 7개 → **7개 모두 실행 동등성 확인** |
+| 컴파일 옵션 프로필 | TRUNC·BINSIZE·DISPSIGN·ZWB·NUMPROC·ARITH·INIT·COLLATE·SSRANGE와 프리셋 `gnucobol`·`ibm` (`docs/spec/compile-options.md`). 오라클이 있는 값은 프로브로 GnuCOBOL과 바이트 비교, CardDemo 배치를 옵션 조합으로 다시 실행 비교 |
+| 로그인 서비스 (`samples/signon`) | 인증 서비스 AUTHSVC(COBOL, 잠금·비밀번호 만료·변경)와 배치 드라이버 SIGNBAT. 변환된 AUTHSVC를 부르는 웹 포털(`scripts/signon.sh`), SIGNBAT은 데이터셋 3개(basic·empty·lockout)와 옵션 조합으로 원본과 **바이트 일치** |
+| 공개 운영 코드 (`samples/taxe`) | 프랑스 재무부(DGFiP) 토지세 계산 COBOL([etalab/taxe-fonciere](https://github.com/etalab/taxe-fonciere), 포크를 `vendor/taxe-fonciere`에 받음, 이 저장소에는 넣지 않음). 6본 중 5본 변환 가능(COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·다중 주제 EVALUATE 보강). 드라이버 TFBATCH → CTXTA3B/N → EFITA3B8/N8 → EFITAUX2 사슬에 요청 65건(정상 49, 오류 코드 경로 16)을 넣어 SYSOUT·응답 파일·rc **바이트 일치**. 원본 결함 1건 발견(아래) |
+| 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 9개 → **9개 모두 실행 동등성 확인**. 나머지 3개는 막힘 유형으로 분류: CBSTM03A 플랫폼 종속, CBEXPORT·CBIMPORT 원본 결함 (근거: `docs/product/evidence/batch-classified.txt`, 실측: `docs/product/measurements.md`) |
 
 ### 읽기 전용 배치 4개 (2026-12-05)
 
@@ -86,6 +89,19 @@ python harness/make_trn_edge.py vendor/carddemo/app/data/ASCII test-data/edge-tr
 # 3-2) 서브프로그램 검증: 드라이버 COBOL이 CALL로 부르는 프로그램 (드라이버도 같은 변환기로 변환해 실행)
 ./scripts/verify-call.sh harness/drivers/DRV03B.cbl CBSTM03B carddemo
 #   → out/verify/<프로그램>/<이름>/report.md  (입력 폴더에 없는 파일은 CardDemo 원본 데이터 사용)
+
+# 3-3) 컴파일 옵션: 변환은 --options, 원본은 같은 뜻의 GnuCOBOL 플래그로 컴파일 (결과 폴더에 options.txt)
+OPTIONS="BINSIZE=2-4-8,INIT=LOW" ./scripts/verify.sh CBTRN03C opt-low vendor/carddemo/app/data/ASCII
+
+# 3-4) 로그인 서비스 샘플: 배치 비교와 웹 포털 (포털 http://127.0.0.1:8793/, --seed: 초기 사용자로 out/signon 새로 만듦)
+APP=samples/signon SUBS=AUTHSVC ./scripts/verify.sh SIGNBAT basic samples/signon/datasets/basic
+./scripts/signon.sh --seed
+
+# 3-5) 공개 운영 코드(DGFiP 토지세): 포크를 받은 뒤 드라이버 TFBATCH와 서브프로그램 5개를 함께 비교
+git clone https://github.com/etalab/taxe-fonciere vendor/taxe-fonciere
+python samples/taxe/tools/make_data.py   # vendor/taxe-fonciere/src 카피북 배치로 samples/taxe/data/ASCII 생성
+APP=samples/taxe SUBSRC=vendor/taxe-fonciere/src SUBS="CTXTA3B CTXTA3N EFITA3B8 EFITA3N8 EFITAUX2" \
+  OPTIONS="SSRANGE=NO" ./scripts/verify.sh TFBATCH basic samples/taxe/data/ASCII
 
 # 4) 인벤토리 분석
 java -cp build/converter c2j.conv.Main inventory \
@@ -146,18 +162,25 @@ java -cp build/converter c2j.conv.Main convert \
 
 ## 아직 안 된 것 / 확인하지 못한 것
 
-- 실행으로 동등성을 확인한 프로그램은 인벤토리의 "변환 가능" 7개다. 나머지 5개는 미지원 구문 때문에 변환 자체가 막혀 있다.
+- 실행으로 동등성을 확인한 배치 프로그램은 인벤토리의 "변환 가능" 9개다. 나머지 3개는 GnuCOBOL 기준으로 검증할 수 없다. CBSTM03A는 z/OS 제어 블록(PSA→TCB→TIOT)을 주소로 따라가서 원본도 GnuCOBOL에서 첫 문장에 SIGSEGV로 끝나고(플랫폼 종속), CBEXPORT·CBIMPORT는 RECORD KEY가 레코드 밖 항목이라 원본이 컴파일되지 않는다(원본 결함). `scripts/classify-evidence.sh`로 근거를 다시 만들 수 있다.
 - 읽기 전용 4개는 화면 출력(SYSOUT)과 종료 코드만 비교했다. 쓰는 파일이 없기 때문이다. CBACT02C·CBCUS01C는 CardDemo 원본 데이터로만 확인했다(키 순 전체 출력이라 분기가 거의 없다).
-- CBTRN01C의 TRANFILE은 CardDemo에 ASCII 데이터가 없어 빈 파일로 열었다. 프로그램이 이 파일을 열고 닫기만 해서 결과에 영향은 없다.
+- CBTRN01C의 TRANFILE은 CardDemo에 ASCII 데이터가 없어 빈 파일로 열었다. 프로그램이 이 파일을 열고 닫기만 해서 결과에 영향은 없다. CBTRN03C의 TRANFILE·DATEPARM은 `harness/make_trn03_cases.py`가 dailytran에 처리 시각을 채우고 카드 번호로 정렬해 만든다(원본 JCL은 CBTRN02C가 만든 거래 파일을 정렬해 넘김).
 - 오류 경로(파일 없음 → `CEE3ABD`)는 CBTRN01C 한 가지(고객 파일 없음)만 비교했다. GnuCOBOL에는 `CEE3ABD`가 없어 하네스 스텁(`harness/cobol/CEE3ABD.cbl`)으로 "반환 코드 16"에 맞췄다. 메인프레임의 실제 ABEND(U999, 덤프)와는 다르다.
 - 숫자가 아닌 바이트가 든 숫자 필드는 GnuCOBOL 동작(실측)에 맞췄다. IBM Enterprise COBOL은 NUMPROC 옵션에 따라 다를 수 있다. 숫자 필드 안 NUL(0x00) 바이트의 DISPLAY(GnuCOBOL은 출력이 잘림)는 맞추지 않았다.
-- GO TO(`GO TO 문단`, `GO TO ... DEPENDING ON`)는 변환한다. 문단을 번호로 실행하고 PERFORM 범위 끝에서만 복귀하는 GnuCOBOL 규칙을 따르며, 9가지 흐름을 담은 프로브(`harness/probes/PROBEGOTO.cbl`)의 GnuCOBOL 출력과 바이트 단위로 같음을 JUnit에서 확인한다. 실제 프로그램으로는 CBSTM03B를 CALL 드라이버로 실행 비교했다. CBSTM03B 단독 검증이므로 이를 부르는 CBSTM03A(ALTER·LENGTH OF 등으로 막힘)와 함께 도는 전체 명세서 작성 흐름은 아직 확인하지 못했다.
-- CALL은 정적 이름(`CALL '프로그램'`)과 01 레벨 항목 BY REFERENCE만 지원한다. CANCEL, `ON EXCEPTION`, 동적 CALL, BY CONTENT/VALUE는 미지원이다.
-- OCCURS는 고정 길이 표만 변환한다 (규칙·근거·의도한 차이 3가지는 `docs/spec/occurs.md`). OCCURS DEPENDING ON, INDEXED BY·SET 인덱스·SEARCH는 변환 오류로 멈춘다. 첨자가 범위를 벗어나면 다른 원소를 덮어쓰지 않고 실행을 멈춘다(IBM 기본 NOSSRANGE와 다름).
+- GO TO(`GO TO 문단`, `GO TO ... DEPENDING ON`)는 변환한다. 문단을 번호로 실행하고 PERFORM 범위 끝에서만 복귀하는 GnuCOBOL 규칙을 따르며, 9가지 흐름을 담은 프로브(`harness/probes/PROBEGOTO.cbl`)의 GnuCOBOL 출력과 바이트 단위로 같음을 JUnit에서 확인한다. 실제 프로그램으로는 CBSTM03B를 CALL 드라이버로 실행 비교했다. CBSTM03B 단독 검증이므로 이를 부르는 CBSTM03A(플랫폼 종속)와 함께 도는 전체 명세서 작성 흐름은 확인하지 못했다.
+- CALL은 정적 이름(`CALL '프로그램'`)·BY REFERENCE(01 레벨과 하위 항목)·`ON EXCEPTION`/`ON OVERFLOW`·`NOT ON EXCEPTION`을 지원한다(RT-29·RT-40). `NOT ON EXCEPTION`은 GnuCOBOL 3.1.2가 잘못 실행해 IBM 규칙으로만 구현했고 원본과 비교하지 못했다. CANCEL, 동적 CALL, BY CONTENT/VALUE, RETURNING은 미지원이다.
+- OCCURS는 고정 길이 표만 변환한다 (규칙·근거·의도한 차이 3가지는 `docs/spec/occurs.md`). OCCURS DEPENDING ON, INDEXED BY·SET 인덱스·SEARCH는 변환 오류로 멈춘다. 첨자가 범위를 벗어나면 다른 원소를 덮어쓰지 않고 실행을 멈춘다(IBM 기본 NOSSRANGE와 다름). 원본이 표 밖 읽기에 기대면 옵션 `SSRANGE=NO`로 원본처럼 주소대로 읽는다(01 영역 밖이면 그때만 멈춤).
 - 가변 길이 레코드(`RECORD IS VARYING ... DEPENDING ON`)는 ORGANIZATION SEQUENTIAL의 WRITE만 지원한다. 파일 형식은 GnuCOBOL 기본값(레코드마다 길이 2바이트+`00 00` 머리)이며 메인프레임 RDW(길이에 머리 4바이트 포함)와 다르다. READ는 아직 실행 오류로 멈춘다.
 - CBACT01C가 부르는 어셈블러 `COBDATFT`는 GnuCOBOL에서 돌릴 수 없어 같은 동작의 COBOL 스텁(`harness/cobol/COBDATFT.cbl`)을 원본·변환본 양쪽에 쓴다. 그래서 CBACT01C 비교는 COBDATFT를 부르는 쪽의 동작만 확인한다. 스텁을 쓰는 프로그램은 GnuCOBOL을 `-fassign-clause=external`로 컴파일한다(기본값으로는 프로그램 끝에서 비정상 종료).
 - 원본처럼 CLOSE 없이 끝나는 프로그램(CBACT01C)을 위해 실행 단위가 끝날 때 열린 파일을 닫는다(GnuCOBOL 동작과 같음).
-- 미지원: ALTER(대상 없는 `GO TO.` 포함), 편집 PIC, `ALL` 리터럴, `RETURN-CODE`·`LENGTH OF`, `FUNCTION` 중 CURRENT-DATE 외, SIZE ERROR, SORT, CICS·DB2. 많이 나온 순서는 `out/inventory.md`에 있다.
+- 편집 PIC·`ALL` 리터럴·`RETURN-CODE`·NEXT SENTENCE·`FUNCTION MOD`는 변환한다(`docs/runtime-rules.md` RT-32~37, 프로브 `harness/probes/batch/`). 편집 PIC는 RT-37에 적은 기호만 지원한다.
+- 미지원: ALTER(대상 없는 `GO TO.` 포함), `LENGTH OF`, `FUNCTION` 중 CURRENT-DATE·MOD 외, 함수 참조 수정(`FUNCTION CURRENT-DATE(1:4)`), ACCEPT, SIZE ERROR, SORT, CICS·DB2. 많이 나온 순서는 `out/inventory.md`에 있다.
+- 공개 운영 코드(DGFiP 토지세)에서 찾은 것:
+  - **원본 결함:** EFITA3B8이 `PERFORM VARYING IND FROM 1 BY 1 UNTIL IND > 7`로 6칸 표 `COTISB-COTIS-OM`을 더해 표 바로 뒤 항목까지 읽는다. GnuCOBOL·IBM 기본(NOSSRANGE)은 그대로 실행하고, 변환본은 기본(SSRANGE=YES)이면 멈춘다. 결과를 맞추려면 `SSRANGE=NO`가 필요하다.
+  - FMSTAU2는 IMS 호출(CBLTDLI)과 공개되지 않은 카피북(XB30 등)이 필요해 변환·검증하지 않았다(플랫폼 종속). 드라이버는 이 프로그램을 부르는 경로(`CALL ... ON EXCEPTION`)에서 원본과 같은 오류 코드 24를 돌려준다.
+  - 원본 소스 라이선스는 CeCILL-2.1이다. 소스는 이 저장소에 넣지 않고 포크(`vendor/taxe-fonciere`, gitignore)에서 읽는다. `samples/taxe`에는 드라이버·요청 카피북·데이터 생성기만 있다.
+  - 데이터는 `make_data.py`가 원본 카피북 배치를 읽어 만든 합성 데이터다(코뮌·세율 값은 임의). 실제 과세 자료와 비교한 것이 아니다.
+  - COPY REPLACING은 한 줄 안의 일치만 바꾼다(줄을 넘는 여러 단어 피연산자는 미지원, RT-39).
 - 성능, 대용량 데이터(인덱스 파일을 메모리에 전부 올림), 동시성은 다루지 않았다.
 - AI 검토(Claude)는 의견만 낸다. 제안을 코드에 자동 반영하는 단계는 아직 없다. 실제 호출로 확인한 것은 CBTRN01C 전체 검토 1회(Opus 5.5, 약 100초), 같은 PC 게이트웨이를 거친 CBACT02C 검토 2회와 짧은 연결 확인 호출이다.
   CBACT02C 2회는 런타임 규칙·검증 기록을 붙이기 전과 후의 비교다(둘 다 Sonnet 5.5).

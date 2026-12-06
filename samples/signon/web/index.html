@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>카드업무 포털</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<!-- 로그인 · 비밀번호 변경 -->
+<div class="gate" id="gate" hidden>
+  <aside class="gate-info" aria-label="포털 안내">
+    <div class="brand">
+      <img src="favicon.svg" alt="" width="36" height="36">
+      <div>
+        <strong>카드업무 포털</strong>
+        <span>카드 운영·정산 업무 시스템</span>
+      </div>
+    </div>
+    <div class="gate-info-body">
+      <h1 class="gate-headline">오늘의 카드 운영 업무를<br>한곳에서 처리합니다</h1>
+      <div class="info-grid">
+        <section class="info-card">
+          <h2>공지사항</h2>
+          <ul class="notice-list">
+            <li><span class="tag tag-warn">점검</span><span class="notice-title">12월 정기 점검: 12/14(일) 02:00~04:00 접속 중단</span><time>12.04</time></li>
+            <li><span class="tag">정책</span><span class="notice-title">비밀번호 변경 주기 90일 적용 및 재사용 제한 안내</span><time>11.28</time></li>
+            <li><span class="tag">보안</span><span class="notice-title">개인정보 조회 화면 접속 기록 보관 기간 변경</span><time>11.20</time></li>
+            <li><span class="tag">업무</span><span class="notice-title">11월 정산 보고서 마감 일정 (12/09 18:00)</span><time>11.18</time></li>
+          </ul>
+        </section>
+        <section class="info-card">
+          <h2>안전한 접속을 위한 수칙</h2>
+          <ul class="rule-list">
+            <li>비밀번호는 다른 사람과 공유하지 않습니다.</li>
+            <li>비밀번호를 5회 연속 잘못 입력하면 계정이 잠깁니다.</li>
+            <li>공용 PC에서는 업무를 마친 뒤 반드시 로그아웃합니다.</li>
+            <li>30분 동안 사용하지 않으면 자동으로 로그아웃됩니다.</li>
+          </ul>
+        </section>
+        <section class="info-card info-contact">
+          <h2>도움이 필요하신가요?</h2>
+          <dl>
+            <div><dt>계정 잠금·사용 중지</dt><dd>소속 부서 포털 관리자</dd></div>
+            <div><dt>시스템 문의</dt><dd>IT 서비스데스크 내선 2400</dd></div>
+            <div><dt>운영 시간</dt><dd>평일 08:00~20:00</dd></div>
+          </dl>
+        </section>
+      </div>
+    </div>
+    <p class="gate-foot">© 2026 카드업무 포털</p>
+  </aside>
+
+  <main class="gate-main" id="main">
+    <!-- 로그인 -->
+    <section class="panel" id="view-signon" aria-labelledby="signon-title">
+      <h2 class="panel-title" id="signon-title">로그인</h2>
+      <p class="panel-lead">사번 또는 아이디와 비밀번호를 입력하세요.</p>
+      <div class="alert" id="signon-alert" role="alert" hidden></div>
+      <form id="signon-form" novalidate>
+        <label class="field">
+          <span>아이디</span>
+          <input id="signon-id" name="userId" autocomplete="username" maxlength="8" required spellcheck="false" autocapitalize="characters">
+        </label>
+        <label class="field">
+          <span>비밀번호</span>
+          <span class="pw-wrap">
+            <input id="signon-pw" name="password" type="password" autocomplete="current-password" maxlength="16" required>
+            <button type="button" class="pw-toggle" data-target="signon-pw" aria-label="비밀번호 보기">보기</button>
+          </span>
+          <small class="caps" hidden>Caps Lock이 켜져 있습니다.</small>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit" id="signon-submit">로그인</button>
+      </form>
+      <div class="panel-links">
+        <button type="button" class="link" id="go-change">비밀번호 변경</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="link" id="go-help">계정 잠금 해제 문의</button>
+      </div>
+      <p class="help-text" id="help-text" hidden>계정 잠금 해제와 사용 재개는 소속 부서 포털 관리자에게 요청하세요. 관리자는 포털 관리 화면에서 즉시 해제할 수 있습니다.</p>
+    </section>
+
+    <!-- 비밀번호 변경 -->
+    <section class="panel" id="view-change" aria-labelledby="change-title" hidden>
+      <button type="button" class="back link" id="change-back">← 로그인으로</button>
+      <h2 class="panel-title" id="change-title">비밀번호 변경</h2>
+      <p class="panel-lead" id="change-lead">현재 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다.</p>
+      <div class="alert" id="change-alert" role="alert" hidden></div>
+      <form id="change-form" novalidate>
+        <label class="field">
+          <span>아이디</span>
+          <input id="change-id" autocomplete="username" maxlength="8" required spellcheck="false">
+        </label>
+        <label class="field">
+          <span>현재 비밀번호</span>
+          <span class="pw-wrap">
+            <input id="change-pw" type="password" autocomplete="current-password" maxlength="16" required>
+            <button type="button" class="pw-toggle" data-target="change-pw" aria-label="비밀번호 보기">보기</button>
+          </span>
+        </label>
+        <label class="field">
+          <span>새 비밀번호</span>
+          <span class="pw-wrap">
+            <input id="change-new" type="password" autocomplete="new-password" maxlength="16" required aria-describedby="rules">
+            <button type="button" class="pw-toggle" data-target="change-new" aria-label="비밀번호 보기">보기</button>
+          </span>
+        </label>
+        <ul class="rules" id="rules" aria-live="polite">
+          <li data-rule="len">8~16자</li>
+          <li data-rule="letter">영문 포함</li>
+          <li data-rule="digit">숫자 포함</li>
+          <li data-rule="symbol">기호 포함</li>
+          <li data-rule="chars">공백·따옴표·역슬래시 없음</li>
+        </ul>
+        <label class="field">
+          <span>새 비밀번호 확인</span>
+          <input id="change-confirm" type="password" autocomplete="new-password" maxlength="16" required>
+          <small class="field-error" id="confirm-error" hidden>새 비밀번호와 같게 입력하세요.</small>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit" id="change-submit">비밀번호 변경</button>
+      </form>
+      <p class="help-text">사용할 수 있는 기호: ! # $ % &amp; ( ) * + , - . / : ; &lt; = &gt; ? @ [ ] ^ _ { | } ~</p>
+    </section>
+  </main>
+</div>
+
+<!-- 로그인 후 -->
+<div class="app" id="app" hidden>
+  <header class="topbar">
+    <div class="brand brand-sm">
+      <img src="favicon.svg" alt="" width="28" height="28">
+      <strong>카드업무 포털</strong>
+    </div>
+    <nav class="topnav" aria-label="주 메뉴">
+      <a href="#account" class="active">내 계정</a>
+      <a href="#admin-users" id="nav-admin" hidden>사용자 관리</a>
+      <a href="#admin-audit" id="nav-audit" hidden>인증 기록</a>
+    </nav>
+    <div class="who">
+      <span class="who-name" id="who-name"></span>
+      <span class="who-role" id="who-role"></span>
+      <button class="btn btn-ghost" id="signout">로그아웃</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <section class="card account" id="account" aria-labelledby="account-title">
+      <div class="card-head">
+        <h2 id="account-title">내 계정</h2>
+      </div>
+      <div class="account-body">
+        <div class="avatar" id="avatar" aria-hidden="true"></div>
+        <dl class="kv">
+          <div><dt>이름</dt><dd id="acc-name"></dd></div>
+          <div><dt>아이디</dt><dd id="acc-id" class="mono"></dd></div>
+          <div><dt>권한</dt><dd id="acc-role"></dd></div>
+          <div><dt>지난 로그인</dt><dd id="acc-last" class="mono"></dd></div>
+        </dl>
+      </div>
+      <div class="expiry" id="expiry">
+        <div class="expiry-top">
+          <span>비밀번호 사용 기간</span>
+          <strong id="exp-left"></strong>
+        </div>
+        <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="90" id="exp-meter"><span id="exp-bar"></span></div>
+        <div class="expiry-foot">
+          <span id="exp-changed"></span>
+          <button class="btn btn-secondary" id="acc-change">비밀번호 변경</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card activity" aria-labelledby="activity-title">
+      <div class="card-head">
+        <h2 id="activity-title">최근 접속 기록</h2>
+        <span class="card-sub">내 아이디로 요청된 최근 10건</span>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="activity-table">
+          <thead><tr><th>일시</th><th>요청</th><th>결과</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty" id="activity-empty" hidden>접속 기록이 없습니다.</p>
+    </section>
+
+    <section class="card users" id="admin-users" aria-labelledby="users-title" hidden>
+      <div class="card-head">
+        <h2 id="users-title">사용자 관리</h2>
+        <div class="counts" id="user-counts"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="users-table">
+          <thead><tr><th>아이디</th><th>이름</th><th>권한</th><th>상태</th><th class="num">연속 실패</th><th>비밀번호 변경일</th><th>지난 로그인</th><th><span class="sr">작업</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card audit" id="admin-audit" aria-labelledby="audit-title" hidden>
+      <div class="card-head">
+        <h2 id="audit-title">인증 기록</h2>
+        <div class="filters" role="group" aria-label="결과 필터">
+          <button class="chip active" data-filter="all">전체</button>
+          <button class="chip" data-filter="fail">실패</button>
+          <button class="chip" data-filter="lock">잠금·해제</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="audit-table">
+          <thead><tr><th>일시</th><th>요청자</th><th>요청</th><th>대상</th><th>결과</th><th class="num">연속 실패</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty" id="audit-empty" hidden>조건에 맞는 기록이 없습니다.</p>
+    </section>
+  </main>
+</div>
+
+<!-- 잠금 해제 확인 -->
+<dialog class="dialog" id="unlock-dialog" aria-labelledby="unlock-title">
+  <form method="dialog" id="unlock-form">
+    <h2 id="unlock-title">계정 잠금 해제</h2>
+    <p id="unlock-desc"></p>
+    <div class="alert" id="unlock-alert" role="alert" hidden></div>
+    <label class="field">
+      <span>관리자 비밀번호 확인</span>
+      <input id="unlock-pw" type="password" autocomplete="current-password" maxlength="16" required>
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="unlock-cancel">취소</button>
+      <button type="submit" class="btn btn-primary" id="unlock-submit">잠금 해제</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

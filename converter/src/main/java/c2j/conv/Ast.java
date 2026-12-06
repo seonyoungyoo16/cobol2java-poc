@@ -9,7 +9,7 @@ public final class Ast {
 
     // ------------------------------------------------------------ 식
 
-    public sealed interface Expr permits Ref, NumLit, StrLit, Fig, Func, Bin, Neg {
+    public sealed interface Expr permits Ref, NumLit, StrLit, Fig, AllLit, Func, Bin, Neg {
     }
 
     /** 데이터 참조. subscripts는 OCCURS 첨자, refStart/refLen은 참조 수정. */
@@ -24,6 +24,10 @@ public final class Ast {
 
     /** SPACE, ZERO, HIGH-VALUE, LOW-VALUE, QUOTE */
     public record Fig(String name) implements Expr {
+    }
+
+    /** ALL '문자열': 받는 항목 길이만큼 반복 (RT-34). ALL 뒤 표의 상수(ALL SPACES 등)는 Fig 로 읽는다. */
+    public record AllLit(String text) implements Expr {
     }
 
     public record Func(String name, List<Expr> args) implements Expr {
@@ -65,7 +69,7 @@ public final class Ast {
     // ------------------------------------------------------------ 문장
 
     public sealed interface Stmt permits Move, Compute, Arith, If, Perform, Display, Read, Write, Rewrite, Open, Close,
-            StringStmt, Continue, Exit, Goback, GoTo, Call, Initialize, SetTrue, Evaluate, Unsupported {
+            StringStmt, Continue, Exit, Goback, GoTo, Call, Initialize, SetTrue, Evaluate, Sentence, NextSentence, Unsupported {
         Token at();
     }
 
@@ -135,7 +139,8 @@ public final class Ast {
     public record Goback(boolean stopRun, Token at) implements Stmt {
     }
 
-    public record Call(Expr program, List<Expr> using, Token at) implements Stmt {
+    /** onException/notOnException: 피호출 프로그램을 찾지 못했을 때/찾아서 부른 뒤 (없으면 null). */
+    public record Call(Expr program, List<Expr> using, List<Stmt> onException, List<Stmt> notOnException, Token at) implements Stmt {
     }
 
     public record Initialize(List<Ref> targets, Token at) implements Stmt {
@@ -144,11 +149,22 @@ public final class Ast {
     public record SetTrue(List<CondName> conds, Token at) implements Stmt {
     }
 
-    /** EVALUATE subject (TRUE 또는 식). whens: 각 WHEN의 값/조건 목록과 문장. */
-    public record When(List<Object> matches, List<Stmt> body) {
+    /**
+     * EVALUATE subject ALSO subject ... (각각 "TRUE"·"FALSE" 또는 식).
+     * WHEN 한 덩어리의 matches 는 대안 목록이고, 대안 하나는 subject 마다 하나씩인 값/조건/ANY/범위 묶음이다.
+     */
+    public record When(List<List<Object>> matches, List<Stmt> body) {
     }
 
-    public record Evaluate(Object subject, List<When> whens, List<Stmt> other, Token at) implements Stmt {
+    public record Evaluate(List<Object> subjects, List<When> whens, List<Stmt> other, Token at) implements Stmt {
+    }
+
+    /** NEXT SENTENCE 가 들어 있는 문장(마침표까지). 그 밖의 문장은 묶지 않고 문장 목록에 그대로 둔다. */
+    public record Sentence(int id, List<Stmt> body, Token at) implements Stmt {
+    }
+
+    /** NEXT SENTENCE: 이 문장의 마침표 뒤로 간다 (감싼 인라인 PERFORM·IF 도 빠져나간다). */
+    public record NextSentence(int sentence, Token at) implements Stmt {
     }
 
     /** 변환기가 지원하지 않는 문장. 인벤토리와 변환 거부에 쓰인다. */
@@ -160,6 +176,10 @@ public final class Ast {
     }
 
     /** WHEN 범위 값 (a THRU b). */
+    /** EVALUATE 선택 대상 NOT 값 / NOT 범위. */
+    public record NotMatch(Object match) {
+    }
+
     public record Range(Expr lo, Expr hi) {
     }
 }

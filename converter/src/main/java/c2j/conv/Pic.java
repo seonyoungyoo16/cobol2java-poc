@@ -4,7 +4,8 @@ package c2j.conv;
 public record Pic(String text, Category category, int digits, int scale, boolean signed, int displayLength) {
     public enum Category { ALPHANUMERIC, ALPHABETIC, NUMERIC, NUMERIC_EDITED, ALPHANUMERIC_EDITED }
 
-    public static Pic parse(String text) {
+    /** 반복 표기를 펼친 대문자 PICTURE: Z(3).9(2)- → ZZZ.99- */
+    public static String expand(String text) {
         StringBuilder exp = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -17,7 +18,11 @@ public record Pic(String text, Category category, int digits, int scale, boolean
                 exp.append(c);
             }
         }
-        String e = exp.toString().toUpperCase();
+        return exp.toString().toUpperCase();
+    }
+
+    public static Pic parse(String text) {
+        String e = expand(text);
         boolean signed = false;
         int digits = 0;
         int scale = 0;

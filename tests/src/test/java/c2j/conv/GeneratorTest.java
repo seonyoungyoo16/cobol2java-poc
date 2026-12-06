@@ -94,7 +94,7 @@ class GeneratorTest {
         JavaGenerator.Result r = convert(fixed(
                 "IDENTIFICATION DIVISION.", "PROGRAM-ID. T.", "DATA DIVISION.", "WORKING-STORAGE SECTION.",
                 "01  T.", "    05 E PIC X OCCURS 5.",
-                "01  AMT PIC ZZ,ZZ9.99.",
+                "01  AMT PIC 99BPP.",
                 "PROCEDURE DIVISION.",
                 "MAIN-PARA.",
                 "    MOVE 'A' TO E",

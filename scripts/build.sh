@@ -12,4 +12,7 @@ javac -encoding UTF-8 -Xlint:all,-serial -d build/harness $(find harness/src/mai
 mkdir -p build/console
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S=";" ;; *) S=":" ;; esac
 javac -encoding UTF-8 -Xlint:all,-serial -cp "build/converter${S}build/harness" -d build/console $(find console/src/main/java -name '*.java')
+# 업무 포털 로그인 서버 (samples/signon). 변환된 AUTHSVC 는 scripts/signon.sh 가 따로 만든다 (이름으로 불러 쓴다)
+rm -rf build/signon-server && mkdir -p build/signon-server
+javac -encoding UTF-8 -Xlint:all,-serial -cp build/runtime -d build/signon-server $(find samples/signon/server/src/main/java -name '*.java')
 echo "build ok"
