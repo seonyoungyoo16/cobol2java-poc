@@ -44,6 +44,11 @@ public final class CobolProgramModel {
         public String status;
         public final List<DataItem> records = new ArrayList<>();
         public int recordLength;
+        /** RECORD IS VARYING IN SIZE FROM min TO max DEPENDING ON 항목 (가변 길이 순차 파일). */
+        public boolean varying;
+        public int minLength;
+        public int maxLength;
+        public String dependingOn;
         public Token at;
 
         public FileDef(String name) {

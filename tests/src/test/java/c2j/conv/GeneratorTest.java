@@ -97,7 +97,7 @@ class GeneratorTest {
                 "01  AMT PIC ZZ,ZZ9.99.",
                 "PROCEDURE DIVISION.",
                 "MAIN-PARA.",
-                "    MOVE 'A' TO E(1)",
+                "    MOVE 'A' TO E",
                 "    MOVE 1 TO AMT",
                 "    ALTER MAIN-PARA TO PROCEED TO MAIN-PARA.",
                 "    GOBACK."));

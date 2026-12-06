@@ -262,7 +262,24 @@ public final class Parser {
             m.files.put(name, f);
         }
         while (!atEof() && peek().kind() != Token.Kind.PERIOD) {
-            next();
+            Token t = next();
+            if (t.is("VARYING")) {
+                // RECORD IS VARYING IN SIZE [FROM n] [TO m] [CHARACTERS] [DEPENDING ON 항목]
+                f.varying = true;
+                accept("IN");
+                accept("SIZE");
+                if (accept("FROM")) {
+                    f.minLength = Integer.parseInt(next().text());
+                }
+                if (accept("TO")) {
+                    f.maxLength = Integer.parseInt(next().text());
+                }
+                accept("CHARACTERS");
+                if (accept("DEPENDING")) {
+                    accept("ON");
+                    f.dependingOn = next().text();
+                }
+            }
         }
         acceptPeriod();
         parseEntries(DataItem.Section.FILE, f);
@@ -452,6 +469,7 @@ public final class Parser {
                     d.value = parseLiteralValue();
                 }
             } else if (accept("OCCURS")) {
+                d.hasOccurs = true;
                 Token n = next();
                 d.occurs = Integer.parseInt(n.text());
                 if (accept("TO")) {
@@ -462,6 +480,13 @@ public final class Parser {
                     accept("ON");
                     next();
                     d.occursDepending = true;
+                }
+                // docs/spec/occurs.md OC-01, OC-02
+                if (d.level == 1 || d.level == 77 || d.level == 66) {
+                    m.diag(n, "OCCURS", "OCCURS is not allowed on level " + d.level + ": " + d.displayName());
+                }
+                if (d.occurs < 1) {
+                    m.diag(n, "OCCURS", "OCCURS count must be greater than zero: " + d.displayName());
                 }
                 while (peek().is("ASCENDING") || peek().is("DESCENDING") || peek().is("INDEXED")) {
                     next();

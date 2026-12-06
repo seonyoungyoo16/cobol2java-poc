@@ -76,13 +76,13 @@ const step = async (name, fn) => {
     assert.deepEqual(await query(), {});
   });
 
-  await step('승인 상태: 요청 전 6개, 필터 해제 버튼(×)', async () => {
+  await step('승인 상태: 요청 전 7개, 필터 해제 버튼(×)', async () => {
     await page.locator('#progFilters [data-filter="approval"]').click();
     const labels = await page.locator('.fpop-name').allInnerTexts();
     assert.ok(labels.includes('요청 전') && !labels.includes('승인 기록 없음'), labels.join(','));
     await page.locator('.fpop-opt', { hasText: '요청 전' }).locator('input').check();
     await page.locator('.fpop [data-act="ok"]').click();
-    assert.equal(await rows(), 6);
+    assert.equal(await rows(), 7);
     await page.locator('#progFilters [data-unfilter="approval"]').click();
     assert.equal(await rows(), 12);
   });

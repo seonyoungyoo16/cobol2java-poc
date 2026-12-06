@@ -37,6 +37,10 @@ public final class JavaGenerator {
     private final Set<String> used = new HashSet<>();
     private final Map<DataItem, String> fieldVar = new HashMap<>();
     private final Map<DataItem, String> areaVar = new HashMap<>();
+    /** 항목이 놓인 Area 변수 (표 원소 접근 메서드·초기화에서 씀). */
+    private final Map<DataItem, String> itemArea = new HashMap<>();
+    /** 표 원소 접근 메서드 (docs/spec/occurs.md OC-05). */
+    private final StringBuilder accessors = new StringBuilder();
     private final Map<String, String> fileVar = new HashMap<>();
     private final Map<String, String> fdAreaField = new HashMap<>();
     private final Map<String, String> paraMethod = new LinkedHashMap<>();
@@ -78,6 +82,7 @@ public final class JavaGenerator {
             src.append('\n');
         }
         src.append(data);
+        src.append(accessors);
         src.append(body);
         src.append("    public static void main(String[] args) {\n");
         src.append("        CobolProgram.runMain(new ").append(className).append("(), args);\n");
@@ -229,7 +234,8 @@ public final class JavaGenerator {
                     String cls = org.equals("SEQUENTIAL") ? "SequentialFile" : "LineSequentialFile";
                     out.append("    private final ").append(cls).append(' ').append(fileVar.get(f.name)).append(" = new ")
                             .append(cls).append("(\"").append(f.name).append("\", \"").append(assign).append("\", ")
-                            .append(area).append(", ").append(status).append(", ").append(f.recordLength).append(");\n");
+                            .append(area).append(", ").append(status).append(", ").append(f.recordLength).append(")")
+                            .append(varying(f, org)).append(";\n");
                 }
                 default -> errors.add(f.at.where() + " [FILE] ORGANIZATION " + org + " is not supported");
             }
@@ -251,6 +257,10 @@ public final class JavaGenerator {
                 errors.add(c.at.where() + " [88] condition on FILLER is not supported");
                 continue;
             }
+            List<String> ps = params(dims(owner).size()); // 표 원소의 88 은 첨자를 받는다 (OC-11)
+            if (!ps.isEmpty()) {
+                f = f + "(" + String.join(", ", ps) + ")";
+            }
             List<String> terms = new ArrayList<>();
             for (Object[] v : c.conditionValues) {
                 String lo = literalJava((Expr) v[0]);
@@ -261,9 +271,24 @@ public final class JavaGenerator {
                 }
             }
             out.append("    /** 88 ").append(c.name).append(" */\n");
-            out.append("    private boolean ").append(e.getValue()).append("() {\n        return ")
+            out.append("    private boolean ").append(e.getValue()).append('(')
+                    .append(String.join(", ", ps.stream().map(x -> "int " + x).toList())).append(") {\n        return ")
                     .append(terms.isEmpty() ? "false" : String.join(" || ", terms)).append(";\n    }\n\n");
         }
+    }
+
+    /** 가변 길이 순차 파일: .varying(최소, 최대, 길이 항목). DEPENDING ON 이 없으면 쓸 길이를 알 수 없어 변환하지 않는다. */
+    private String varying(FileDef f, String org) {
+        if (!f.varying) {
+            return "";
+        }
+        DataItem len = f.dependingOn == null ? null : findByName(f.dependingOn, null);
+        if (!org.equals("SEQUENTIAL") || len == null || fieldVar.get(len) == null || len.isTabled()) {
+            errors.add(f.at.where() + " [FILE] RECORD VARYING is supported only for ORGANIZATION SEQUENTIAL with DEPENDING ON: " + f.name);
+            return "";
+        }
+        int max = f.maxLength > 0 ? f.maxLength : f.recordLength;
+        return ".varying(" + Math.max(f.minLength, 1) + ", " + max + ", " + fieldVar.get(len) + ")";
     }
 
     private String statusRef(FileDef f) {
@@ -314,8 +339,14 @@ public final class JavaGenerator {
     }
 
     private void emitFields(StringBuilder out, DataItem d, String area, boolean isFinal) {
+        itemArea.put(d, area);
+        if (d.occursDepending) {
+            errors.add(d.at.where() + " [OCCURS] OCCURS DEPENDING ON is not supported: " + d.displayName());
+        }
         String v = fieldVar.get(d);
-        if (v != null) {
+        if (v != null && d.isTabled()) {
+            emitAccessor(d, area);
+        } else if (v != null) {
             String[] decl = fieldDecl(d, area);
             if (decl != null) {
                 out.append("    private ").append(isFinal ? "final " : "").append(decl[0]).append(' ').append(v)
@@ -327,6 +358,108 @@ public final class JavaGenerator {
         }
     }
 
+    // ---------------------------------------------------------------- 표 (OCCURS) — docs/spec/occurs.md
+
+    /** d 를 담은 OCCURS 항목들, 바깥(major) → 안(minor) 순서. d 자신이 OCCURS 면 마지막에 들어간다. */
+    static List<DataItem> dims(DataItem d) {
+        List<DataItem> l = new ArrayList<>();
+        for (DataItem x = d; x != null; x = x.parent) {
+            if (x.hasOccurs) {
+                l.add(0, x);
+            }
+        }
+        return l;
+    }
+
+    /**
+     * 표 원소의 시작 위치 식 (OC-05): 첫 원소 위치 + Σ(첨자ₖ − 1) × k차원 한 반복의 길이.
+     * check 면 첨자마다 범위를 검사한다 (Cob.sub). 초기화 반복처럼 범위가 보장된 곳은 검사하지 않는다.
+     */
+    private String offsetExpr(DataItem d, List<String> subs, boolean check) {
+        List<DataItem> ds = dims(d);
+        StringBuilder sb = new StringBuilder(String.valueOf(d.offset));
+        for (int k = 0; k < ds.size(); k++) {
+            DataItem o = ds.get(k);
+            String idx = check ? "Cob.sub(" + subs.get(k) + ", " + o.occurs + ", \"" + d.displayName() + "\")"
+                    : "(" + subs.get(k) + " - 1)";
+            sb.append(" + ").append(idx).append(" * ").append(o.length);
+        }
+        return sb.toString();
+    }
+
+    private static List<String> params(int n) {
+        List<String> l = new ArrayList<>();
+        for (int k = 1; k <= n; k++) {
+            l.add("s_" + k); // COBOL 이름에서 나온 변수명에는 '_' 가 없어 겹치지 않는다
+        }
+        return l;
+    }
+
+    /** 표 원소 접근 메서드: private AlphaField nm(int s_1) { return new AlphaField("NM", area, 4 + Cob.sub(s_1, 4, "NM") * 3, 3); } */
+    private void emitAccessor(DataItem d, String area) {
+        List<String> ps = params(dims(d).size());
+        String[] decl = fieldDecl(d, area, offsetExpr(d, ps, true));
+        if (decl == null) {
+            return; // 지원하지 않는 항목 종류: 참조될 때 오류
+        }
+        accessors.append("    /**").append(levelComment(d).substring(3)).append(" — OCCURS ")
+                .append(dims(d).stream().map(o -> String.valueOf(o.occurs)).reduce((a, b) -> a + " x " + b).orElse(""))
+                .append(" */\n");
+        accessors.append("    private ").append(decl[0]).append(' ').append(fieldVar.get(d)).append('(')
+                .append(String.join(", ", ps.stream().map(x -> "int " + x).toList())).append(") {\n        return ")
+                .append(decl[1]).append(";\n    }\n\n");
+    }
+
+    /** 항목을 가리키는 Java 식. 표 원소면 subs(Java 식) 로 고른다. 지원하지 않는 항목이면 null. */
+    private String elemExpr(DataItem d, List<String> subs) {
+        String area = itemArea.get(d);
+        if (d.isTabled()) {
+            if (fieldVar.get(d) != null) {
+                return fieldDecl(d, area) == null ? null : fieldVar.get(d) + "(" + String.join(", ", subs) + ")";
+            }
+            String[] decl = fieldDecl(d, area, offsetExpr(d, subs, false));
+            return decl == null ? null : decl[1];
+        }
+        String v = fieldVar.get(d);
+        String[] decl = fieldDecl(d, area);
+        return v != null && decl != null ? v : decl != null ? decl[1] : null;
+    }
+
+    /** 참조의 첨자 → Java 정수 식 목록. 첨자 수가 차원 수와 다르면 오류 (OC-04). */
+    private List<String> subscripts(DataItem d, List<Expr> given, Token at) {
+        int need = dims(d).size();
+        if (given.size() != need) {
+            err(at, "OCCURS", need == 0 ? "subscript on an item that is not in a table: " + d.displayName()
+                    : d.displayName() + " needs " + need + " subscript(s), found " + given.size());
+            return null;
+        }
+        for (DataItem o : dims(d)) {
+            if (o.occursDepending) {
+                err(at, "OCCURS", "OCCURS DEPENDING ON is not supported: " + o.displayName());
+                return null;
+            }
+        }
+        List<String> l = new ArrayList<>();
+        for (Expr e : given) {
+            l.add(intExpr(e));
+        }
+        return l;
+    }
+
+    /** 초기화할 것(VALUE 또는 VALUE 없는 숫자 기본 항목)이 하위에 있는지. 없으면 반복문을 만들지 않는다. */
+    private static boolean needsInit(DataItem d) {
+        if (d.redefines != null && d.level != 1) {
+            return false;
+        }
+        if (d.value != null) {
+            return true;
+        }
+        if (d.isElementary()) {
+            return d.pic != null && d.pic.isNumeric();
+        }
+        return d.children.stream().anyMatch(JavaGenerator::needsInit);
+    }
+
     private static String levelComment(DataItem d) {
         return " // " + String.format("%02d", d.level) + " " + d.displayName() + (d.pic != null ? " PIC " + d.pic.text() : "")
                 + (d.usage != DataItem.Usage.DISPLAY ? " " + d.usage : "");
@@ -334,9 +467,14 @@ public final class JavaGenerator {
 
     /** {자바 타입, 생성식}. 지원하지 않는 항목이면 null (참조될 때 오류). */
     private String[] fieldDecl(DataItem d, String area) {
+        return fieldDecl(d, area, String.valueOf(d.offset));
+    }
+
+    /** off 는 Area 안의 시작 위치를 내는 Java 식 (표 원소면 첨자로 계산하는 식). */
+    private String[] fieldDecl(DataItem d, String area, String off) {
         String name = "\"" + d.displayName() + "\"";
         if (d.isGroup()) {
-            return new String[]{"GroupField", "new GroupField(" + name + ", " + area + ", " + d.offset + ", " + d.length + ")"};
+            return new String[]{"GroupField", "new GroupField(" + name + ", " + area + ", " + off + ", " + d.length + ")"};
         }
         if (d.pic == null || d.usage == DataItem.Usage.FLOAT || d.usage == DataItem.Usage.INDEX || d.usage == DataItem.Usage.POINTER) {
             return null;
@@ -345,7 +483,7 @@ public final class JavaGenerator {
             if (d.signSeparate) {
                 return null;
             }
-            String args = name + ", " + area + ", " + d.offset + ", " + d.pic.digits() + ", " + d.pic.scale() + ", " + d.pic.signed();
+            String args = name + ", " + area + ", " + off + ", " + d.pic.digits() + ", " + d.pic.scale() + ", " + d.pic.signed();
             return switch (d.usage) {
                 case BINARY, COMP5 -> new String[]{"BinaryField", "new BinaryField(" + args + ")"};
                 case PACKED -> new String[]{"PackedField", "new PackedField(" + args + ")"};
@@ -355,7 +493,7 @@ public final class JavaGenerator {
         if (d.pic.category() == Pic.Category.NUMERIC_EDITED || d.pic.category() == Pic.Category.ALPHANUMERIC_EDITED || d.justified) {
             return null;
         }
-        return new String[]{"AlphaField", "new AlphaField(" + name + ", " + area + ", " + d.offset + ", " + d.length + ")"};
+        return new String[]{"AlphaField", "new AlphaField(" + name + ", " + area + ", " + off + ", " + d.length + ")"};
     }
 
     private void declareLinkageFields(StringBuilder out, DataItem root) {
@@ -370,8 +508,14 @@ public final class JavaGenerator {
     private final List<String[]> linkageBinds = new ArrayList<>();
 
     private void declareLinkageRec(StringBuilder out, DataItem d, String area, StringBuilder bind) {
+        itemArea.put(d, area);
+        if (d.occursDepending) {
+            errors.add(d.at.where() + " [OCCURS] OCCURS DEPENDING ON is not supported: " + d.displayName());
+        }
         String v = fieldVar.get(d);
-        if (v != null) {
+        if (v != null && d.isTabled()) {
+            emitAccessor(d, area);
+        } else if (v != null) {
             String[] decl = fieldDecl(d, area);
             if (decl != null) {
                 out.append("    private ").append(decl[0]).append(' ').append(v).append(";").append(levelComment(d)).append('\n');
@@ -384,32 +528,52 @@ public final class JavaGenerator {
     }
 
     private void initItem(StringBuilder out, DataItem d, String area) {
+        initItem(out, d, new ArrayList<>(), "        ");
+    }
+
+    /** WORKING-STORAGE 초기화. 표 안 항목은 모든 반복에 같은 값을 넣는다 (OC-08). */
+    private void initItem(StringBuilder out, DataItem d, List<String> subs, String ind) {
         if (d.redefines != null && d.level != 1) {
             return;
         }
-        String target = fieldVar.get(d);
-        String[] decl = fieldDecl(d, area);
-        String ref = target != null && decl != null ? target : decl != null ? decl[1] : null;
+        if (d.hasOccurs) {
+            if (!needsInit(d)) {
+                return;
+            }
+            String iv = "occ_" + (subs.size() + 1);
+            out.append(ind).append("for (int ").append(iv).append(" = 1; ").append(iv).append(" <= ").append(d.occurs)
+                    .append("; ").append(iv).append("++) { // ").append(d.displayName()).append(" OCCURS ").append(d.occurs).append('\n');
+            List<String> inner = new ArrayList<>(subs);
+            inner.add(iv);
+            initBody(out, d, inner, ind + "    ");
+            out.append(ind).append("}\n");
+            return;
+        }
+        initBody(out, d, subs, ind);
+    }
+
+    private void initBody(StringBuilder out, DataItem d, List<String> subs, String ind) {
+        String ref = elemExpr(d, subs);
         if (d.value != null) {
             if (ref == null) {
                 errors.add(d.at.where() + " [VALUE] VALUE on unsupported item " + d.displayName());
                 return;
             }
-            out.append("        Cob.move(").append(literalJava((Expr) d.value)).append(", ").append(ref).append(");\n");
+            out.append(ind).append("Cob.move(").append(literalJava((Expr) d.value)).append(", ").append(ref).append(");\n");
             return;
         }
         if (d.isElementary()) {
             if (d.pic != null && d.pic.isNumeric() && ref != null) {
                 if (d.usage == DataItem.Usage.DISPLAY) {
-                    out.append("        ").append(ref).append(".fill((byte) '0');\n");
+                    out.append(ind).append(ref).append(".fill((byte) '0');\n");
                 } else {
-                    out.append("        Cob.move(Figurative.ZERO, ").append(ref).append(");\n");
+                    out.append(ind).append("Cob.move(Figurative.ZERO, ").append(ref).append(");\n");
                 }
             }
             return;
         }
         for (DataItem c : d.children) {
-            initItem(out, c, area);
+            initItem(out, c, subs, ind);
         }
     }
 
@@ -625,7 +789,13 @@ public final class JavaGenerator {
                         err(st.at(), "SET", "88 without VALUE");
                         continue;
                     }
-                    line("Cob.move(" + literalJava((Expr) cd.conditionValues.get(0)[0]) + ", " + fieldVar.get(cd.parent) + ");");
+                    List<String> subs = subscripts(cd.parent, c.owner().subscripts(), c.owner().at());
+                    String target = subs == null ? null : elemExpr(cd.parent, subs);
+                    if (target == null) {
+                        err(st.at(), "SET", "SET TO TRUE on unsupported item " + cd.parent.displayName());
+                        continue;
+                    }
+                    line("Cob.move(" + literalJava((Expr) cd.conditionValues.get(0)[0]) + ", " + target + ");");
                 }
             }
             case Evaluate ev -> evaluate(ev);
@@ -870,22 +1040,48 @@ public final class JavaGenerator {
         branch(fv + ".invalidKey()", invalid, fv + ".ok()", notInvalid);
     }
 
+    /** INITIALIZE (OC-09): FILLER·REDEFINES 하위는 건너뛰고, 표 원소는 모든 반복을 초기화한다. */
     private void initialize(DataItem d, Ref r) {
+        List<String> subs = subscripts(d, r.subscripts(), r.at());
+        if (subs == null) {
+            return;
+        }
+        initializeItem(d, subs, true);
+    }
+
+    private void initializeItem(DataItem d, List<String> subs, boolean top) {
+        if (d.hasOccurs && !top) {
+            String iv = "occ_" + (subs.size() + 1);
+            line("for (int " + iv + " = 1; " + iv + " <= " + d.occurs + "; " + iv + "++) { // " + d.displayName());
+            indent++;
+            List<String> inner = new ArrayList<>(subs);
+            inner.add(iv);
+            initializeBody(d, inner);
+            indent--;
+            line("}");
+            return;
+        }
+        initializeBody(d, subs);
+    }
+
+    private void initializeBody(DataItem d, List<String> subs) {
         if (d.isElementary()) {
-            String v = fieldVar.get(d);
+            String v = d.name == null ? null : elemExpr(d, subs);
             if (v == null) {
                 return;
             }
-            if (d.isNumeric()) {
-                line("Cob.move(Figurative.ZERO, " + v + ");");
+            if (d.isNumeric() && d.usage == DataItem.Usage.DISPLAY) {
+                // GnuCOBOL 실측: INITIALIZE 는 부호 있는 DISPLAY 숫자도 부호 없는 '0' 으로 채운다 (MOVE ZERO 는 부호를 넣음).
+                // IBM 은 "MOVE ZERO 와 같다" 이므로 다를 수 있다 — docs/spec/occurs.md 차이 3
+                line(v + ".fill((byte) '0');");
             } else {
-                line("Cob.move(Figurative.SPACE, " + v + ");");
+                line("Cob.move(Figurative." + (d.isNumeric() ? "ZERO" : "SPACE") + ", " + v + ");");
             }
             return;
         }
         for (DataItem c : d.children) {
             if (c.redefines == null) {
-                initialize(c, r);
+                initializeItem(c, subs, false);
             }
         }
     }
@@ -1011,12 +1207,17 @@ public final class JavaGenerator {
             err(r.at(), "REF", "condition name used as data: " + d.name);
             return "null";
         }
-        if (!r.subscripts().isEmpty() || d.isTabled()) {
-            err(r.at(), "OCCURS", "table (OCCURS) reference is not supported: " + d.displayName());
-            return "null";
-        }
         String v = fieldVar.get(d);
-        if (v == null || fieldDecl(d, "x") == null) {
+        if (d.isTabled() || !r.subscripts().isEmpty()) {
+            List<String> subs = subscripts(d, r.subscripts(), r.at());
+            if (subs == null) {
+                return "null";
+            }
+            if (v != null) {
+                v = v + "(" + String.join(", ", subs) + ")";
+            }
+        }
+        if (v == null || fieldDecl(d, "x", "0") == null) {
             err(r.at(), "DATA", "item kind is not supported: " + d.displayName()
                     + (d.pic != null ? " PIC " + d.pic.text() : "") + " " + d.usage);
             return "null";
@@ -1058,7 +1259,8 @@ public final class JavaGenerator {
             case Not n -> "!(" + cond(n.inner()) + ")";
             case CondName cn -> {
                 String mth = condMethod.get(cn.cond());
-                yield mth == null ? "false" : mth + "()";
+                List<String> subs = subscripts(cn.cond().parent, cn.owner().subscripts(), cn.owner().at());
+                yield mth == null || subs == null ? "false" : mth + "(" + String.join(", ", subs) + ")";
             }
             case ClassTest ct -> {
                 if (!(ct.subject() instanceof Ref r)) {

@@ -18,6 +18,7 @@ public abstract class CobolFile {
         this.assign = assign;
         this.record = record;
         this.statusField = statusField;
+        Cob.registerFile(this);
     }
 
     /** ASSIGN 이름을 실제 경로로: 환경변수 DD_이름 → 시스템 속성 dd.이름 → 환경변수 이름 → 이름 그대로 (GnuCOBOL 규칙과 같음). */

@@ -100,6 +100,20 @@ public final class Cob {
         return sb.length() == 0 ? BigDecimal.ZERO : new BigDecimal(sb.toString());
     }
 
+    // ---------------------------------------------------------------- 표 (OCCURS)
+
+    /**
+     * 첨자 하나를 검사하고 0부터 세는 위치로 바꾼다 (docs/spec/occurs.md "원본과 다르게 동작하는 부분" 2).
+     * 원본(NOSSRANGE)은 표 밖을 그대로 읽고 쓰지만, 변환본은 1 ≤ 첨자 ≤ 횟수 를 첨자마다 검사해 멈춘다.
+     */
+    public static int sub(int subscript, int occurs, String item) {
+        if (subscript < 1 || subscript > occurs) {
+            throw new CobolRuntimeException("subscript out of range: " + item + " subscript " + subscript
+                    + " (allowed 1.." + occurs + ")");
+        }
+        return subscript - 1;
+    }
+
     // ---------------------------------------------------------------- 산술
 
     /** 산술식에서 항목 값. */
@@ -319,6 +333,26 @@ public final class Cob {
     /** 실행 단위를 비운다 (CANCEL 전체에 해당, 테스트용). */
     public static void resetRunUnit() {
         RUN_UNIT.clear();
+    }
+
+    /** 실행 단위에서 만든 파일들. 끝날 때 열린 채로 남은 파일을 닫는다. */
+    private static final java.util.List<CobolFile> FILES = new java.util.ArrayList<>();
+
+    static synchronized void registerFile(CobolFile f) {
+        FILES.add(f);
+    }
+
+    /**
+     * 실행 단위가 끝날 때(GOBACK·STOP RUN·ABEND) 닫지 않은 파일을 닫는다.
+     * CLOSE 없이 끝나는 프로그램(CardDemo CBACT01C 의 출력 파일 3개)도 원본처럼 쓴 레코드가 남는다.
+     */
+    public static synchronized void closeOpenFiles() {
+        for (CobolFile f : FILES) {
+            if (f.isOpen()) {
+                f.close();
+            }
+        }
+        FILES.clear();
     }
 
     /**

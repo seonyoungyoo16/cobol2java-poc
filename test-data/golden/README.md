@@ -20,3 +20,13 @@ Docker 없이 도는 JUnit 통합 테스트(`Cbact04cGoldenTest`)가 변환된 J
 |---|---|
 | `carddemo` | CardDemo 원본 데이터 |
 | `edge` | `harness/make_trn_edge.py`로 만든 `test-data/edge-trn` (없는 카드·공백 카드·계좌 없는 교차참조·삭제된 계좌) |
+
+## 구문 프로브
+
+`probes/`는 구문 하나의 규칙을 담은 작은 COBOL 프로그램(`harness/probes/`)을 GnuCOBOL로 실행한 출력이다.
+`scripts/probe.sh occurs`처럼 구문 이름으로 다시 만든다 (Docker 필요, `cobc -x -fsign=EBCDIC`).
+
+| 파일 | 프로브 | 확인 테스트 | 규칙 표 |
+|---|---|---|---|
+| `PROBEGOTO.txt` | `harness/probes/PROBEGOTO.cbl` (GO TO 흐름 9가지) | `GoToTest` | — |
+| `occurs/OCC01..OCC05.txt` | `harness/probes/occurs/` (1~3차원 표, 첨자·상대 첨자·참조 수정, VALUE·INITIALIZE, 88, 그룹 MOVE) | `OccursTest` | `docs/spec/occurs.md` |

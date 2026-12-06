@@ -79,6 +79,7 @@ public abstract class CobolProgram {
         } catch (Goback g) {
             // STOP RUN
         } finally {
+            Cob.closeOpenFiles(); // 실행 단위 끝: 닫지 않은 파일은 자동으로 닫는다 (GnuCOBOL·z/OS LE 와 같음)
             Cob.out.flush();
         }
     }

@@ -39,7 +39,7 @@ class ConsoleServerTest {
     static void start() throws Exception {
         makeRun("CBACT02C", "carddemo", "START\nLINE A\nEND\n", "START\nLINE A\nEND\n");
         makeRun("CBTRN01C", "edge", "START\nCOULD NOT\nEND\n", "START\nCOULD N0T\n");
-        List<Path> src = List.of(CD.resolve("cbl/CBACT01C.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
+        List<Path> src = List.of(CD.resolve("cbl/CBTRN03C.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
         makeRun("CBACT02C", "call", "OPEN" + NL, "OPEN" + NL);
         // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램의 Java 가 함께 남는다
         Path call = runs.resolve("CBACT02C/call");
@@ -96,9 +96,9 @@ class ConsoleServerTest {
             Map<String, Object> m = (Map<String, Object>) p;
             status.put((String) m.get("id"), (String) m.get("status"));
         }
-        assertEquals(Map.of("CBACT01C", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
+        assertEquals(Map.of("CBTRN03C", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
         Map<String, Object> top = (Map<String, Object>) ((List<Object>) o.get("features")).get(0);
-        assertEquals("표(OCCURS) 참조", top.get("summary"));
+        assertEquals("ALL 리터럴", top.get("summary"));
     }
 
     @Test
@@ -124,13 +124,13 @@ class ConsoleServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void blockedProgramReturnsBlockersInsteadOfJava() throws Exception {
-        Map<String, Object> p = json("/api/programs/CBACT01C");
+        Map<String, Object> p = json("/api/programs/CBTRN03C");
         assertNull(p.get("java"));
         List<Object> b = (List<Object>) p.get("blockers");
-        assertEquals(6, b.size());
+        assertEquals(10, b.size());
         Map<String, Object> first = (Map<String, Object>) b.get(0);
-        assertEquals(255L, first.get("line"));
-        assertEquals(Boolean.TRUE, first.get("inSource"));
+        assertEquals(48L, first.get("line"));
+        assertEquals(Boolean.FALSE, first.get("inSource"), "first blocker is in copybook CVTRA07Y");
     }
 
     @Test

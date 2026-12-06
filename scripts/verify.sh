@@ -87,15 +87,26 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
 done < "$SPEC"
 python harness/gen_ksds_utils.py "$SPEC" "$W/cobol/gen"
 
+# 어셈블러 서브프로그램은 harness/cobol 의 COBOL 이식본을 원본·Java 양쪽에 같이 붙인다 (그 프로그램 자체는 검증 대상이 아님)
+STUBS=""
+for s in COBDATFT; do
+  grep -q "CALL '$s'" "$CD/cbl/$PROG.cbl" && STUBS+=" $s"
+done
+[ -n "$STUBS" ] && echo "$STUBS" > "$W/stubs.txt"
+
 echo "== [1/4] 원본 COBOL 실행 (GnuCOBOL, Docker) — $PROG"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
-  -e PROG="$PROG" -e PARM="$PARM" -e FIXED_TIME="$FIXED_TIME" -e USING="$USING" -e COB_ENV="$COB_ENV" -e MISSING="$MISSING" "$IMAGE" bash -c '
+  -e PROG="$PROG" -e STUBS="$STUBS" -e PARM="$PARM" -e FIXED_TIME="$FIXED_TIME" -e USING="$USING" -e COB_ENV="$COB_ENV" -e MISSING="$MISSING" "$IMAGE" bash -c '
   set -e
   OPT="-fsign=EBCDIC"
   export $COB_ENV
   cobc -x -free $OPT -o ksdsload gen/KSDSLOAD.cbl
   cobc -x -free $OPT -o ksdsunld gen/KSDSUNLD.cbl
   cobc -m $OPT -o CEE3ABD.so /proj/harness/cobol/CEE3ABD.cbl
+  for s in $STUBS; do cobc -m $OPT -o "$s.so" "/proj/harness/cobol/$s.cbl"; done
+  # ASSIGN 이름은 메인프레임처럼 DD 이름으로 해석한다. 기본값(dynamic)은 ASSIGN 이름을 암묵 변수로 만들어
+  # 서브프로그램을 부르는 프로그램이 끝날 때 SIGSEGV 가 난다 (CBACT01C → COBDATFT, GnuCOBOL 3.1.2 실측)
+  OPT="$OPT -fassign-clause=external"
   if [ "$USING" = USING ]; then
     cobc -x $OPT -o runparm /proj/harness/cobol/RUNPARM.cbl
     cobc -m $OPT -I /proj/vendor/carddemo/app/cpy -o $PROG.so /proj/vendor/carddemo/app/cbl/$PROG.cbl
@@ -120,7 +131,10 @@ echo "== [2/4] 변환 (COBOL → Java)"
 java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
 JSRC="$(ls "$W"/java/src/carddemo/batch/*.java)"
 CLS="$(basename "$JSRC" .java)"
-javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$JSRC"
+for s in $STUBS; do
+  java -cp build/converter c2j.conv.Main convert --src "harness/cobol/$s.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch
+done
+javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 
 echo "== [3/4] 변환된 Java 실행 — carddemo.batch.$CLS"
 CP="$(cygpath -w "$ROOT/build/runtime" 2>/dev/null || echo "$ROOT/build/runtime");$(cygpath -w "$ROOT/$W/java/classes" 2>/dev/null || echo "$ROOT/$W/java/classes")"

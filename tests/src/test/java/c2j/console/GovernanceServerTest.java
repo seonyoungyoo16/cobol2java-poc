@@ -41,11 +41,11 @@ class GovernanceServerTest {
     @BeforeEach
     void start() throws Exception {
         Path src = Files.createDirectories(tmp.resolve("cbl"));
-        for (String f : List.of("CBACT01C.cbl", "CBACT02C.cbl", "CBTRN01C.cbl")) {
+        for (String f : List.of("CBTRN03C.cbl", "CBACT02C.cbl", "CBTRN01C.cbl")) {
             Files.copy(CD.resolve("cbl").resolve(f), src.resolve(f));
         }
         Path runs = tmp.resolve("runs");
-        ws = new Workspace("CardDemo 배치", List.of(src.resolve("CBACT01C.cbl"), src.resolve("CBACT02C.cbl"), src.resolve("CBTRN01C.cbl")),
+        ws = new Workspace("CardDemo 배치", List.of(src.resolve("CBTRN03C.cbl"), src.resolve("CBACT02C.cbl"), src.resolve("CBTRN01C.cbl")),
                 List.of(CD.resolve("cpy")), runs);
         makeRun(runs, "CBTRN01C", "carddemo", true);
         makeRun(runs, "CBTRN01C", "edge", true);
@@ -195,7 +195,7 @@ class GovernanceServerTest {
         // 조건 미달(불일치 실행) 프로그램은 요청할 수 없다
         assertEquals(409, dev.post("/api/approvals/CBACT02C/request", act("요청", false)).statusCode());
         // 막힌 프로그램은 대상이 아니다
-        assertEquals("blocked", dev.json("/api/approvals/CBACT01C").get("state"));
+        assertEquals("blocked", dev.json("/api/approvals/CBTRN03C").get("state"));
 
         // 순서를 건너뛸 수 없다
         assertEquals(403, qa.post("/api/approvals/CBTRN01C/review", act("검토", true)).statusCode());

@@ -22,6 +22,8 @@ public final class DataItem {
     public String redefinesName;
     public DataItem redefines;
     public int occurs = 1;
+    /** OCCURS 절이 있는지 (OCCURS 1 TIMES 도 표다). */
+    public boolean hasOccurs;
     public boolean occursDepending;
     public boolean signSeparate;
     public boolean justified;
@@ -65,7 +67,7 @@ public final class DataItem {
     /** OCCURS가 자신이나 상위에 있는지. */
     public boolean isTabled() {
         for (DataItem d = this; d != null; d = d.parent) {
-            if (d.occurs > 1 || d.occursDepending) {
+            if (d.hasOccurs) {
                 return true;
             }
         }
