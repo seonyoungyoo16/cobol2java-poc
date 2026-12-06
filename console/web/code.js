@@ -92,7 +92,8 @@
       <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><span>코드 비교</span><span>/</span><span class="mono">${esc(p.id)}</span></div>
       <div class="page-head">
         <div>
-          <h1><span class="mono" style="font-size:20px">${esc(p.id)}</span>${App.statusBadge(info.status || (hasJava ? 'unverified' : 'blocked'))}</h1>
+          <h1><span class="mono" style="font-size:20px">${esc(p.id)}</span>${p.title ? `<span class="h-title">${esc(p.title)}</span>` : ''}${App.statusBadge(info.status || (hasJava ? 'unverified' : 'blocked'))}</h1>
+          ${p.summary ? `<p class="page-sub prog-desc">${esc(p.summary)}${p.origin && p.title ? ` <span class="origin" title="소스 머리 주석">원문: ${esc(p.origin)}</span>` : ''}</p>` : ''}
           <div class="meta">
             <span>원본 <b class="mono" style="font-weight:500">${esc(p.file)}</b></span>
             <span>코드 <b>${n(info.lines)}</b>줄</span>
@@ -108,6 +109,7 @@
           <select class="select" id="pick" aria-label="프로그램 선택">${ov.programs.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(x.id)} · ${App.statusInfo(x.status)[2]}</option>`).join('')}</select>
           <a class="icon-btn" ${next ? `href="#/programs/${esc(next.id)}"` : 'aria-disabled="true" style="opacity:.35;pointer-events:none"'} aria-label="다음 프로그램">${icon('right')}</a>
           ${hasJava ? `<button class="btn" type="button" id="dl">${icon('download')}Java 내려받기</button>` : ''}
+          <a class="btn" href="#/graph?focus=${encodeURIComponent('pgm:' + p.id)}">${icon('link')}의존성 지도</a>
           ${info.runs ? `<a class="btn" href="#/runs?program=${esc(p.id)}">${icon('shield')}검증 결과</a>` : ''}
           ${hasJava ? `<a class="btn" href="#/approvals/${esc(p.id)}">${icon('stamp')}승인 상태</a>` : ''}
           <button class="btn" type="button" id="aiBtn" aria-pressed="false" aria-controls="aiPane">${icon('review')}AI 검토</button>

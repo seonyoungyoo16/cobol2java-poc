@@ -49,11 +49,11 @@
             <label class="input grow">${icon('search')}<input id="fQ" type="search" placeholder="대상·세부 내용 검색" value="${esc(view.q)}"></label>
           </div>
           ${rows.length ? `<div class="table-wrap"><table class="t audit-t">
-            <thead><tr><th class="r hide-sm">번호</th><th>일시</th><th>사용자</th><th>행위</th><th class="hide-sm">대상</th><th>결과</th><th class="hide-md">접속 IP</th><th class="hide-md">기록 해시</th></tr></thead>
+            <thead><tr><th class="r hide-sm">번호</th><th>일시</th><th>사용자</th><th class="hide-lg">역할</th><th>행위</th><th class="hide-sm">대상</th><th>결과</th><th class="hide-md">접속 IP</th><th class="hide-md">기록 해시</th></tr></thead>
             <tbody>${rows.map((r) => `<tr tabindex="0" data-seq="${r.seq}" ${view.sel === r.seq ? 'aria-selected="true"' : ''}>
               <td class="r num hide-sm">${r.seq}</td><td class="nowrap num">${B.fmt(r.at, true)}</td>
-              <td class="nowrap">${esc(r.actorName)}<span class="sub">${App.ROLES[r.role] ? App.ROLES[r.role].label : ''}</span></td>
-              <td class="nowrap">${App.ACTIONS[r.action] || esc(r.action)}</td><td class="hide-sm mono">${esc(r.target)}</td>
+              <td class="nowrap">${esc(r.actorName)}</td><td class="hide-lg nowrap">${roleLabel(r.role)}</td>
+              <td class="nowrap">${App.ACTIONS[r.action] || esc(r.action)}</td><td class="hide-sm mono ell" title="${esc(r.target)}">${esc(r.target)}</td>
               <td><span class="badge ${res(r.result)[1]}">${res(r.result)[0]}</span></td>
               <td class="hide-md mono">${esc(r.ip)}</td><td class="hide-md mono">${B.short(r.hash, 12)}</td></tr>`).join('')}</tbody></table></div>`
             : `<div class="empty">${icon('search')}<h3>조건에 맞는 기록이 없습니다</h3><p>기간이나 필터를 넓혀 보세요.</p><button class="btn" type="button" id="resetF">필터 초기화</button></div>`}
@@ -149,16 +149,18 @@
     const users = d.users;
     main.innerHTML = `${B.head([['관리'], ['사용자·권한']], '사용자·권한', '역할은 하나만 줄 수 있습니다. 승인 흐름에서는 같은 사람이 두 단계를 처리할 수 없습니다.',
       `<button class="btn primary" type="button" id="addUser">${icon('plus')}사용자 추가</button>`)}
-      <div class="grid-main wide-side">
+      <div class="grid-main wide-side users-grid">
         <section class="card"><div class="table-wrap"><table class="t">
-          <thead><tr><th>사용자</th><th class="hide-sm">부서</th><th>역할</th><th>상태</th><th class="hide-sm">마지막 로그인</th><th></th></tr></thead>
+          <thead><tr><th>사용자</th><th class="hide-sm">아이디</th><th class="hide-sm">부서</th><th>역할</th><th>상태</th><th class="r hide-sm">연속 실패</th><th class="hide-sm">마지막 로그인</th><th><span class="vh">잠금 해제</span></th><th><span class="vh">역할 변경</span></th></tr></thead>
           <tbody>${users.map((u) => `<tr>
-            <td><div class="who">${B.avatar(u.name, u.role, true)}<div><b>${esc(u.name)}</b><span class="sub mono">${esc(u.id)}</span></div></div></td>
-            <td class="hide-sm">${esc(u.dept)}</td><td>${esc(u.roleLabel)}</td>
-            <td>${u.locked ? `<span class="badge err">${icon('lock')}잠김</span><span class="sub">비밀번호 ${u.fails}회 실패</span>` : u.mustChange ? '<span class="badge warn">첫 로그인 전</span>' : '<span class="badge ok">사용 중</span>'}</td>
+            <td class="nowrap"><div class="who">${B.avatar(u.name, u.role, true)}<b>${esc(u.name)}</b></div></td>
+            <td class="hide-sm mono nowrap">${esc(u.id)}</td>
+            <td class="hide-sm ell" title="${esc(u.dept)}">${esc(u.dept)}</td><td class="nowrap">${esc(u.roleLabel)}</td>
+            <td class="nowrap">${u.locked ? `<span class="badge err">${icon('lock')}잠김</span>` : u.mustChange ? '<span class="badge warn">첫 로그인 전</span>' : '<span class="badge ok">사용 중</span>'}</td>
+            <td class="r num hide-sm">${n(u.fails || 0)}</td>
             <td class="hide-sm nowrap">${u.lastLogin ? B.fmt(u.lastLogin) : '—'}</td>
-            <td><div class="row-actions">${u.locked ? `<button class="btn sm" type="button" data-unlock="${esc(u.id)}">${icon('unlock')}잠금 해제</button>` : ''}
-              ${u.id !== me.id ? `<button class="btn sm" type="button" data-role="${esc(u.id)}">역할 변경</button>` : '<span class="sub">본인</span>'}</div></td></tr>`).join('')}</tbody></table></div></section>
+            <td class="nowrap">${u.locked ? `<button class="btn sm" type="button" data-unlock="${esc(u.id)}">${icon('unlock')}잠금 해제</button>` : ''}</td>
+            <td class="nowrap">${u.id !== me.id ? `<button class="btn sm" type="button" data-role="${esc(u.id)}">역할 변경</button>` : '<span class="sub">본인</span>'}</td></tr>`).join('')}</tbody></table></div></section>
         <section class="card"><div class="card-head"><h2>역할별 권한</h2></div><div class="table-wrap"><table class="t perm">
           <thead><tr><th>기능</th>${Object.values(App.ROLES).map((r) => `<th class="c">${r.short}</th>`).join('')}</tr></thead>
           <tbody>${PERMS.map(([l, ...v]) => `<tr><td>${l}</td>${v.map((x) => `<td class="c">${x ? `<span class="yes" aria-label="가능">${icon('check')}</span>` : '<span class="no" aria-label="불가">·</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
@@ -232,6 +234,7 @@
   const MODELS = [['claude-opus-5-5', 'Claude Opus 5.5', '정밀 검토'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5', '빠른 검토']];
   const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
   const describe = (p) => (p.mode === 'block' ? '차단' : `사내 게이트웨이 허용 (${hostOf(p.url)})`);
+  const modeLabel = (p) => (p.mode === 'block' ? '차단' : '사내 게이트웨이로만 허용');
 
   async function aiPage(main, alive) {
     const pol = await App.api('/api/admin/ai-policy');
@@ -303,8 +306,9 @@
       errEl.hidden = true;
       App.modal({ title: 'AI 외부 전송 정책 변경', submit: '변경 저장',
         body: `<table class="t compact"><thead><tr><th></th><th>변경 전</th><th>변경 후</th></tr></thead><tbody>
-            <tr><td>전송 방식</td><td>${esc(describe(pol))}</td><td><b>${esc(describe(next))}</b></td></tr>
-            <tr><td>허용 모델</td><td class="mono">${pol.models.map(esc).join('<br>')}</td><td class="mono">${next.models.map(esc).join('<br>')}</td></tr>
+            <tr><td>전송 방식</td><td>${modeLabel(pol)}</td><td><b>${modeLabel(next)}</b></td></tr>
+            <tr><td>게이트웨이 호스트</td><td class="mono">${pol.mode === 'block' ? '—' : esc(hostOf(pol.url))}</td><td class="mono">${next.mode === 'block' ? '—' : esc(hostOf(next.url))}</td></tr>
+            ${MODELS.map(([id, label]) => `<tr><td>${label}</td><td>${pol.models.includes(id) ? '허용' : '허용 안 함'}</td><td>${next.models.includes(id) ? '허용' : '허용 안 함'}</td></tr>`).join('')}
             <tr><td>하루 한도</td><td>${pol.daily}건</td><td>${next.daily}건</td></tr></tbody></table>
           <p class="sub">사유: ${esc(reason)}</p>${App.reauthField()}`,
         onSubmit: async (mf) => {

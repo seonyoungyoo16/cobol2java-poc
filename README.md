@@ -29,6 +29,8 @@ COBOL 소스 + COPYBOOK
 | 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
 | 테스트 | JUnit 184개 통과 (COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·SSRANGE·컴파일 옵션·로그인 서비스 포함, 배치 보강 프로브 5개(RT-32~37)·인벤토리 막힘 유형·런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 검토 요청에 붙는 런타임 규칙·검증 기록·AI 게이트웨이), 화면 e2e 10개 |
 | 전환 콘솔 (Paritas) | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
+| 의존성 지도 | JCL·PROC·COBOL을 정적으로 읽어 Job → Step → 프로그램 → 카피북·데이터셋·DB2 테이블과 CALL(정적·동적 후보)·CICS LINK/XCTL을 잇고, 전환 웨이브(Leaf 우선)·카피북 영향·확인 필요 목록을 낸다. 콘솔 "의존성 지도" 화면과 Neo4j 내보내기(Cypher·LOAD CSV). CardDemo 전체: 노드 342·관계 762, Neo4j 5.26에 두 방식 모두 적재 확인 (`docs/spec/dependency-graph.md`) |
+| 한글 업무 설명 | 프로그램·Job별 업무 기능과 설명(`console/catalog.ko.tsv`)을 인벤토리·코드 비교·지도에 표시 |
 | 컴파일 옵션 프로필 | TRUNC·BINSIZE·DISPSIGN·ZWB·NUMPROC·ARITH·INIT·COLLATE·SSRANGE와 프리셋 `gnucobol`·`ibm` (`docs/spec/compile-options.md`). 오라클이 있는 값은 프로브로 GnuCOBOL과 바이트 비교, CardDemo 배치를 옵션 조합으로 다시 실행 비교 |
 | 로그인 서비스 (`samples/signon`) | 인증 서비스 AUTHSVC(COBOL, 잠금·비밀번호 만료·변경)와 배치 드라이버 SIGNBAT. 변환된 AUTHSVC를 부르는 웹 포털(`scripts/signon.sh`), SIGNBAT은 데이터셋 3개(basic·empty·lockout)와 옵션 조합으로 원본과 **바이트 일치** |
 | 공개 운영 코드 (`samples/taxe`) | 프랑스 재무부(DGFiP) 토지세 계산 COBOL([etalab/taxe-fonciere](https://github.com/etalab/taxe-fonciere), 포크를 `vendor/taxe-fonciere`에 받음, 이 저장소에는 넣지 않음). 6본 중 5본 변환 가능(COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·다중 주제 EVALUATE 보강). 드라이버 TFBATCH → CTXTA3B/N → EFITA3B8/N8 → EFITAUX2 사슬에 요청 65건(정상 49, 오류 코드 경로 16)을 넣어 SYSOUT·응답 파일·rc **바이트 일치**. 원본 결함 1건 발견(아래) |
@@ -108,6 +110,17 @@ java -cp build/converter c2j.conv.Main inventory \
   --src vendor/carddemo/app/cbl/CB*.cbl vendor/carddemo/app/cbl/CB*.CBL \
   --copy vendor/carddemo/app/cpy --out out/inventory.md
 
+# 4-1) 의존성 그래프와 Neo4j 적재 스크립트 (out/graph: nodes.csv, relationships.csv, load-csv.cypher, graph.cypher)
+D=vendor/carddemo/app/app-transaction-type-db2
+java -cp build/converter c2j.conv.DepGraph --out out/graph \
+  --cobol vendor/carddemo/app/cbl $D/cbl \
+  --jcl vendor/carddemo/app/jcl vendor/carddemo/app/proc $D/jcl \
+  --copy vendor/carddemo/app/cpy vendor/carddemo/app/cpy-bms $D/cpy $D/dcl \
+  --catalog console/catalog.ko.tsv
+
+# 4-2) 위 결과를 Neo4j 5(Docker)에 graph.cypher·load-csv.cypher로 각각 적재하고 개수·질의 예를 확인
+./scripts/neo4j-check.sh
+
 # 5) 변환만 하기
 java -cp build/converter c2j.conv.Main convert \
   --src vendor/carddemo/app/cbl/CBACT04C.cbl --copy vendor/carddemo/app/cpy \
@@ -135,11 +148,17 @@ java -cp build/converter c2j.conv.Main convert \
 - AI 의견은 참고용이다. 반영한 코드는 동등성 검증을 다시 통과해야 한다.
 - 구현: 의존성 없는 프로젝트라 공식 Java SDK 대신 JDK `java.net.http`로 Messages API(`/v1/messages`, `anthropic-version: 2026-10-21`)를 직접 호출한다.
 
+## 전환 아키텍처 검토 문서
+
+- [폐쇄망 AX 표준 아키텍처와 이 PoC의 대조](docs/architecture/closed-network-ax.md): 4단계·산출물 4가지별 현황과 공백
+- [인프라 고려사항](docs/architecture/infra-considerations.md): GPU·VRAM 사이징, Spring Batch/Boot 매핑, 규모별 기간 비교, 반입 체크리스트
+- [JDK 버전 선택](docs/architecture/jdk-version.md): 기존 JDK 8 편입(전략 A)과 신규 JDK 17/21(전략 B), 이 PoC의 실측 요구 버전
+
 ## 폴더
 
 | 경로 | 내용 |
 |---|---|
-| `converter/` | `Lexer`(고정 형식·COPY), `Parser`(AST·데이터 배치), `JavaGenerator`, `Inventory`, CLI `Main` (`inventory`·`convert`·`files`) |
+| `converter/` | `Lexer`(고정 형식·COPY), `Parser`(AST·데이터 배치), `JavaGenerator`, `Inventory`, `DepGraph`(의존성 그래프·Neo4j 내보내기), `Catalog`(한글 설명), CLI `Main` (`inventory`·`convert`·`files`) |
 | `runtime/` | `ZonedField`·`BinaryField`·`PackedField`, `Cob`(MOVE·비교·DISPLAY·STRING·CURRENT-DATE), `SequentialFile`·`LineSequentialFile`·`IndexedFile`, `tools.Repro`(REPRO 대응 적재) |
 | `harness/` | `Compare`(바이트 비교 리포트), 원본 쪽 보조 COBOL(`RUNPARM` PARM 드라이버, `LOADKSDS`·`UNLDACCT`), 파일 명세로 적재·내림 COBOL을 만드는 `gen_ksds_utils.py`, `to_fixed.py`, 경계 데이터 생성기 3개, `CEE3ABD`·`COBDATFT` 스텁(`cobol/`), GnuCOBOL 동작 실측 프로브(`probes/`, 구문별 하위 폴더는 `scripts/probe.sh <구문>`으로 정답 생성), 서브프로그램 CALL 드라이버(`drivers/`)와 TRNXFILE 생성기(`make_trnxfl.py`, CREASTMT.JCL SORT 재현) |
 | `console/` | 전환 콘솔: `c2j.console.Server`(JDK 내장 HTTP, 127.0.0.1 전용)·`Workspace`(분석·검증 기록 읽기), `ClaudeClient`·`Assistant`(AI 검토), `AiGateway`(같은 PC의 AI 게이트웨이), `web/` 화면, `design/` 근거·검수 기록 |

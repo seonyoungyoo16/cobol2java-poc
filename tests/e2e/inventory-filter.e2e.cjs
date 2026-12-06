@@ -99,7 +99,7 @@ const step = async (name, fn) => {
     await page.locator('#progTable [data-sort="lines"]').click();
     assert.equal((await query()).sort, '-lines');
     assert.equal((await firstCell())[0], 'CBSTM03A', '가장 긴 프로그램(773줄)');
-    const lines = await page.locator('#progTable tbody tr td:nth-child(4)').allInnerTexts();
+    const lines = await page.locator('#progTable tbody tr td[data-col="lines"]').allInnerTexts();
     const nums = lines.map((t) => Number(t.replace(/,/g, '')));
     assert.deepEqual(nums, [...nums].sort((a, b) => b - a));
   });

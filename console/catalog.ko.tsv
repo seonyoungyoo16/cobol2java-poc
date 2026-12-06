@@ -1,0 +1,73 @@
+# 프로그램·JCL 한글 설명 카탈로그 (콘솔 인벤토리·코드 비교·의존성 지도에 표시)
+# 형식: 종류<TAB>이름<TAB>업무 기능(짧게)<TAB>설명(한두 문장)
+# 종류: PROGRAM, JOB, COPYBOOK, DATASET, TABLE. 소스 머리 주석(Function:)과 코드를 읽고 쓴 설명이다.
+# 없는 항목은 소스 머리 주석을 그대로 보여 준다.
+
+PROGRAM	CBACT01C	계좌 파일 추출	계좌 마스터(ACCTFILE)를 처음부터 끝까지 읽어 고정 길이·가변 길이·배열 형식의 출력 파일로 내보낸다.
+PROGRAM	CBACT02C	카드 파일 출력	카드 마스터(CARDFILE)를 순서대로 읽어 레코드를 SYSOUT에 출력한다.
+PROGRAM	CBACT03C	카드-계좌 교차참조 출력	카드 번호와 계좌·고객 번호를 잇는 교차참조 파일(XREFFILE)을 읽어 출력한다.
+PROGRAM	CBACT04C	월 이자 계산	거래 분류별 잔액(TCATBALF)과 공시 이율(DISCGRP)로 계좌별 월 이자를 계산하고, 이자 거래를 만들어 계좌 잔액을 갱신한다.
+PROGRAM	CBCUS01C	고객 파일 출력	고객 마스터(CUSTFILE)를 순서대로 읽어 레코드를 SYSOUT에 출력한다.
+PROGRAM	CBEXPORT	지점 이관 데이터 내보내기	고객·계좌·교차참조·거래·카드 데이터를 지점 이관용 다중 레코드 파일 하나로 내보낸다.
+PROGRAM	CBIMPORT	지점 이관 데이터 가져오기	이관 파일을 레코드 유형별로 나눠 고객·계좌·카드·교차참조·거래 파일에 적재하고 오류 건을 따로 기록한다.
+PROGRAM	CBSTM03A	계좌 명세서 생성	거래 데이터로 카드별 계좌 명세서를 텍스트와 HTML로 만든다. 파일 입출력은 서브프로그램 CBSTM03B에 맡긴다.
+PROGRAM	CBSTM03B	명세서 파일 처리 서브루틴	CBSTM03A가 CALL로 넘긴 요청에 따라 거래·교차참조·고객·계좌 파일을 열고 읽고 닫는다.
+PROGRAM	CBTRN01C	일일 거래 확인	일일 거래 파일을 읽어 카드 교차참조와 계좌를 조회해 거래를 반영할 수 있는지 확인한다.
+PROGRAM	CBTRN02C	일일 거래 반영	일일 거래를 검증해 거래 마스터에 반영하고 계좌 잔액과 거래 분류별 잔액을 갱신한다. 거부 건은 사유와 함께 거부 파일에 남긴다.
+PROGRAM	CBTRN03C	거래 상세 보고서	기간 안의 거래를 카드별로 묶어 거래 유형·분류 이름과 페이지·계좌·총합계가 있는 보고서를 출력한다.
+PROGRAM	CSUTLDTC	날짜 검증 유틸리티	날짜 문자열과 형식을 받아 Language Environment 날짜 서비스(CEEDAYS)로 올바른 날짜인지 검사한다.
+PROGRAM	COBSWAIT	대기 유틸리티	PARM으로 받은 시간(1/100초)만큼 배치 단계를 멈춘다.
+PROGRAM	COSGN00C	로그인(사인온) 화면	사용자 ID와 비밀번호를 사용자 보안 파일과 대조하고, 권한에 따라 관리자 메뉴나 일반 메뉴로 보낸다.
+PROGRAM	COMEN01C	일반 사용자 메뉴	일반 사용자가 쓸 수 있는 계좌·카드·거래·결제 화면 목록을 보여 주고 선택한 화면으로 보낸다.
+PROGRAM	COADM01C	관리자 메뉴	사용자 관리와 거래 유형 관리 등 관리자 화면 목록을 보여 주고 선택한 화면으로 보낸다.
+PROGRAM	COACTVWC	계좌 조회 화면	계좌 번호로 계좌·고객 정보를 조회해 보여 준다.
+PROGRAM	COACTUPC	계좌 수정 화면	계좌와 고객 정보를 고치고 입력값을 검증한 뒤 계좌·고객 파일을 갱신한다.
+PROGRAM	COCRDLIC	카드 목록 화면	계좌 또는 카드 번호 조건으로 카드 목록을 페이지 단위로 보여 준다.
+PROGRAM	COCRDSLC	카드 상세 조회 화면	카드 번호로 카드 정보를 조회해 보여 준다.
+PROGRAM	COCRDUPC	카드 수정 화면	카드 이름·만료일·상태를 고치고 카드 파일을 갱신한다.
+PROGRAM	COTRN00C	거래 목록 화면	거래 마스터를 페이지 단위로 조회해 보여 준다.
+PROGRAM	COTRN01C	거래 상세 조회 화면	거래 ID로 거래 한 건을 조회해 보여 준다.
+PROGRAM	COTRN02C	거래 등록 화면	새 거래를 입력받아 검증한 뒤 거래 마스터에 추가한다.
+PROGRAM	COBIL00C	청구 잔액 납부 화면	계좌의 현재 잔액을 전액 납부하는 결제 거래를 만들고 잔액을 0으로 바꾼다.
+PROGRAM	CORPT00C	보고서 요청 화면	월간·연간·기간 지정 거래 보고서 배치를 내부 판독기(TDQ)로 제출한다.
+PROGRAM	COUSR00C	사용자 목록 화면	사용자 보안 파일을 페이지 단위로 조회해 보여 준다.
+PROGRAM	COUSR01C	사용자 등록 화면	새 사용자 ID·이름·비밀번호·유형을 입력받아 사용자 보안 파일에 추가한다.
+PROGRAM	COUSR02C	사용자 수정 화면	사용자 정보를 고쳐 사용자 보안 파일을 갱신한다.
+PROGRAM	COUSR03C	사용자 삭제 화면	사용자를 조회해 확인한 뒤 사용자 보안 파일에서 지운다.
+PROGRAM	COBTUPDT	거래 유형 일괄 유지보수	입력 파일의 추가·수정·삭제 요청을 DB2 거래 유형 테이블에 반영한다.
+PROGRAM	COTRTLIC	거래 유형 목록 화면(DB2)	DB2 거래 유형 테이블을 조건별로 조회해 목록으로 보여 주고 수정·삭제로 보낸다.
+PROGRAM	COTRTUPC	거래 유형 수정 화면(DB2)	거래 유형 설명을 추가·수정·삭제해 DB2 테이블에 반영한다.
+PROGRAM	AUTHSVC	로그인 인증 서비스	사용자 ID와 비밀번호를 확인하고 연속 실패 시 잠금, 비밀번호 만료·변경, 관리자 잠금 해제를 처리한다.
+PROGRAM	SIGNBAT	로그인 요청 일괄 처리	로그인·비밀번호 변경·잠금 해제 요청 파일을 읽어 AUTHSVC를 CALL로 부르고 결과를 SYSOUT에 남긴다.
+PROGRAM	TFBATCH	토지세 계산 요청 일괄 처리	토지세 계산 요청 파일을 읽어 건축물·비건축 토지 계산 모듈을 CALL로 부르고 응답 파일을 쓴다.
+PROGRAM	CTXTA3B	건축물 토지세 계산 진입점	건축물 토지세(TFPB) 계산 요청을 받아 과세 연도에 맞는 계산 모듈(EFITA3B8)로 보낸다.
+PROGRAM	CTXTA3N	비건축 토지세 계산 진입점	비건축 토지세(TFPNB) 계산 요청을 받아 과세 연도에 맞는 계산 모듈(EFITA3N8)로 보낸다.
+PROGRAM	EFITA3B8	건축물 토지세 세액 산출(2018)	2018년 기준으로 코뮌·광역·특별세 등 건축물 토지세 분담금과 합계를 계산한다.
+PROGRAM	EFITA3N8	비건축 토지세 세액 산출(2018)	2018년 기준으로 비건축 토지세 분담금과 합계를 계산한다.
+PROGRAM	EFITAUX2	과세 기준 조회	세율 파일(TAUDIS)에서 코뮌별 세율과 과세 기준을 찾아 돌려준다.
+PROGRAM	FMSTAU2	세율 데이터베이스 조회(IMS)	IMS 세율 데이터베이스를 DL/I 호출로 읽는다. 공개되지 않은 카피북이 필요해 변환하지 않는다.
+
+JOB	INTCALC	월 이자 계산 배치	CBACT04C를 PARM(처리 일자)과 함께 실행해 월 이자를 계산한다.
+JOB	POSTTRAN	일일 거래 반영 배치	CBTRN02C로 일일 거래를 거래 마스터에 반영한다.
+JOB	TRANREPT	거래 보고서 배치	거래 마스터를 백업·정렬한 뒤 CBTRN03C로 기간별 거래 상세 보고서를 만든다.
+JOB	CREASTMT	계좌 명세서 배치	거래를 카드·거래 ID 순으로 정렬해 다시 적재한 뒤 CBSTM03A로 명세서를 만든다.
+JOB	READACCT	계좌 파일 추출 배치	CBACT01C로 계좌 마스터를 여러 형식의 파일로 추출한다.
+JOB	READCARD	카드 파일 출력 배치	CBACT02C로 카드 마스터를 출력한다.
+JOB	READCUST	고객 파일 출력 배치	CBCUS01C로 고객 마스터를 출력한다.
+JOB	READXREF	교차참조 출력 배치	CBACT03C로 카드-계좌 교차참조 파일을 출력한다.
+JOB	CBEXPORT	지점 이관 내보내기 배치	이관 파일을 정의하고 CBEXPORT로 데이터를 내보낸다.
+JOB	CBIMPORT	지점 이관 가져오기 배치	CBIMPORT로 이관 파일을 각 마스터 파일에 적재한다.
+JOB	WAITSTEP	대기 단계	COBSWAIT로 지정한 시간만큼 기다린다.
+JOB	COMBTRAN	거래 병합 배치	백업 거래와 시스템 거래를 정렬·병합해 거래 마스터에 다시 적재한다.
+JOB	MNTTRDB2	거래 유형 DB2 유지보수 배치	TSO 배치(IKJEFT01)에서 DSN RUN으로 COBTUPDT를 실행해 DB2 거래 유형을 갱신한다.
+JOB	ACCTFILE	계좌 파일 정의·적재	계좌 VSAM 파일을 지우고 다시 정의한 뒤 초기 데이터를 적재한다.
+JOB	CARDFILE	카드 파일 정의·적재	CICS 파일을 닫고 카드 VSAM 파일과 대체 인덱스를 다시 만든 뒤 적재한다.
+JOB	CUSTFILE	고객 파일 정의·적재	고객 VSAM 파일을 다시 정의하고 적재한다.
+JOB	XREFFILE	교차참조 파일 정의·적재	카드-계좌 교차참조 VSAM 파일과 대체 인덱스를 다시 만든다.
+JOB	TRANFILE	거래 마스터 정의·적재	거래 마스터 VSAM 파일과 대체 인덱스를 다시 만든다.
+JOB	TCATBALF	거래 분류 잔액 파일 정의	거래 분류별 잔액 VSAM 파일을 다시 정의하고 적재한다.
+JOB	DISCGRP	공시 이율 파일 정의	공시 이율 그룹 VSAM 파일을 다시 정의하고 적재한다.
+JOB	TRANCATG	거래 분류 파일 정의	거래 분류 VSAM 파일을 다시 정의하고 적재한다.
+JOB	TRANTYPE	거래 유형 파일 정의	거래 유형 VSAM 파일을 다시 정의하고 적재한다.
+JOB	TRANBKP	거래 마스터 백업	거래 마스터를 GDG로 백업(REPRO)한 뒤 지우고 다시 정의한다.
+JOB	PRTCATBL	거래 분류 잔액 출력	거래 분류 잔액 파일을 내려받아 정렬·출력한다.

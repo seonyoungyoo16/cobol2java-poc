@@ -4,7 +4,7 @@
   const { esc, n, icon } = App;
   const FILTER_KEYS = ['approval', 'org', 'feature', 'size'];
   const FILTER_LABEL = { approval: '승인 상태', org: '파일', feature: '막는 구문', size: '규모' };
-  const SORTS = ['id', 'lines', 'statements', 'blockers'];
+  const SORTS = ['id', 'title', 'lines', 'statements', 'blockers'];
   const state = { status: 'all', q: '', sort: 'id', dir: 1, f: { approval: [], org: [], feature: [], size: [] } };
   const TABS = [
     ['all', '전체'], ['verified', '동등성 확인'], ['unverified', '검증 전'], ['mismatch', '불일치'], ['blocked', '보완 필요'],
@@ -51,10 +51,10 @@
         <a class="q ok" href="#/approvals?tab=approved"><span class="q-label">${icon('check')}확정</span><span class="q-value">${n(acount('approved'))}<small>/ ${n(ap.items.filter((x) => x.state !== 'blocked').length)}</small></span><span class="q-foot">이관 승인 끝난 프로그램 · 보완 필요 ${n(count('blocked'))}개</span></a>
       </div>
 
-      <div class="grid-main">
+      <div class="grid-main inv-grid">
         <section class="card" aria-labelledby="progTitle">
           <div class="card-head"><h2 id="progTitle">프로그램</h2>
-            <label class="input" style="width:260px"><span class="sr" hidden>프로그램 검색</span>${icon('search')}<input id="q" type="search" placeholder="프로그램, 파일, COPY 검색" value="${esc(state.q)}" aria-label="프로그램 검색"><kbd>/</kbd></label>
+            <label class="input" style="width:260px"><span class="sr" hidden>프로그램 검색</span>${icon('search')}<input id="q" type="search" placeholder="프로그램, 업무 기능, 파일, COPY 검색" value="${esc(state.q)}" aria-label="프로그램 검색"><kbd>/</kbd></label>
           </div>
           <div class="toolbar" style="padding-bottom:0"><div class="tabs" role="tablist" aria-label="상태">
             ${TABS.map(([k, l]) => `<button class="tab" role="tab" type="button" data-tab="${k}" aria-selected="${state.status === k}">${l}<span class="cnt">${k === 'all' ? progs.length : count(k)}</span></button>`).join('')}
@@ -64,7 +64,7 @@
           <div class="t-foot" id="progFoot"></div>
         </section>
 
-        <div class="stack">
+        <div class="stack inv-side">
           <section class="card"><div class="card-head"><h2>최근 승인 처리</h2><a class="hint" href="#/approvals?tab=all">전체 보기</a></div>
             ${feed.length ? `<ol class="feed">${feed.map((x) => `<li>${App.avatar(x.last.actorName, x.last.actorRole, true)}<div><p><b>${esc(x.last.actorName)}</b> · ${App.VERB[x.last.action] || esc(x.last.action)} <a class="mono" href="#/approvals/${esc(x.id)}">${esc(x.id)}</a></p><time>${App.fmt(x.last.at)}</time></div></li>`).join('')}</ol>`
               : `<div class="empty sm"><p>아직 승인 처리 기록이 없습니다.</p></div>`}</section>
@@ -142,7 +142,7 @@
     const filterRows = (except, override) => {
       const q = state.q.trim().toLowerCase();
       let rows = progs.filter((p) => state.status === 'all' || p.status === state.status);
-      if (q) rows = rows.filter((p) => [p.id, p.file, ...(p.copybooks || []), ...(p.files || []).map((f) => f.dd)].join(' ').toLowerCase().includes(q));
+      if (q) rows = rows.filter((p) => [p.id, p.file, p.title, p.summary, ...(p.copybooks || []), ...(p.files || []).map((f) => f.dd)].join(' ').toLowerCase().includes(q));
       FILTER_KEYS.forEach((k) => {
         if (k === except) return;
         const sel = override && k in override ? override[k] : state.f[k];
@@ -188,9 +188,10 @@
       const rows = filterRows();
       const key = state.sort;
       rows.sort((a, b) => {
+        if (key === 'id' || key === 'title') return String(a[key] || '￿').localeCompare(String(b[key] || '￿'), 'ko') * state.dir;
         const va = a[key] == null ? -1 : a[key];
         const vb = b[key] == null ? -1 : b[key];
-        return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * state.dir;
+        return (va - vb) * state.dir;
       });
       const fb = (k) => `<button type="button" class="th-filter" data-filter="${k}" aria-haspopup="dialog" aria-expanded="false" aria-label="${FILTER_LABEL[k]} 필터${state.f[k].length ? ` (${state.f[k].length}개 선택됨)` : ''}" aria-pressed="${state.f[k].length > 0}">${icon('filter')}</button>`;
       const arrow = (s) => `<span class="arrow">${state.sort === s ? (state.dir > 0 ? '▲' : '▼') : '↕'}</span>`;
@@ -198,18 +199,27 @@
       // 정렬·필터가 함께 있는 머리글: 정렬은 글자 버튼, 필터는 깔때기 버튼
       const th = (s, label, cls, k) => `<th class="${cls || ''}${k && state.f[k].length ? ' filtered' : ''}" ${s ? aria(s) : ''}><span class="th-in">${s ? `<button type="button" class="th-sort" data-sort="${s}">${label}${arrow(s)}</button>` : `<span>${label}</span>`}${k ? fb(k) : ''}</span></th>`;
       document.getElementById('progTable').innerHTML = `
-        <thead><tr>${th('id', '프로그램')}${th(null, '상태')}${th(null, '승인 상태', '', 'approval')}${th('lines', '코드 줄', 'r hide-sm', 'size')}${th('statements', '문장', 'r hide-sm')}${th(null, '파일', 'hide-sm', 'org')}${th('blockers', '막는 구문', 'r', 'feature')}${th(null, '바로가기', 'hide-sm')}</tr></thead>
-        <tbody>${rows.length ? rows.map((p) => `
-          <tr${amap[p.id] && amap[p.id].myTurn ? ' class="my-turn"' : ''}>
-            <td><a class="prog" href="#/programs/${esc(p.id)}">${esc(p.id)}</a><span class="sub">${esc(p.file)}</span></td>
-            <td>${App.statusBadge(p.status)}</td>
-            <td class="nowrap">${amap[p.id] ? `${App.badge(amap[p.id].state)}${amap[p.id].myTurn ? ' <span class="badge warn">내 차례</span>' : ''}` : '—'}</td>
-            <td class="r hide-sm">${n(p.lines)}</td>
-            <td class="r hide-sm">${n(p.statements)}</td>
-            <td class="hide-sm nowrap" title="${esc((p.files || []).map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${(p.files || []).length ? `<span class="num">${(p.files || []).length}</span>개<span class="sub">${esc(orgSummary(p.files))}</span>` : '—'}</td>
-            <td class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
-            <td class="hide-sm"><span class="row-actions"><a href="#/programs/${esc(p.id)}">코드 비교</a>${amap[p.id] && amap[p.id].state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인</a>` : ''}${amap[p.id] && amap[p.id].state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적</a>` : ''}${p.runs ? `<a href="#/runs?program=${esc(p.id)}">검증 ${n(p.runs)}회</a>` : '<span style="color:var(--text-3)">미검증</span>'}</span></td>
-          </tr>`).join('') : `<tr><td colspan="8"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>
+        <thead><tr>${th('id', '프로그램')}${th('title', '업무 기능')}${th(null, '설명', 'hide-sm col-desc')}${th(null, '소스 파일', 'hide-sm hide-lg')}${th(null, '상태')}${th(null, '승인 상태', '', 'approval')}${th(null, '처리 차례', 'hide-sm')}${th('lines', '코드 줄', 'r hide-sm', 'size')}${th('statements', '문장', 'r hide-sm hide-lg')}${th(null, '파일', 'r hide-sm hide-lg', 'org')}${th('blockers', '막는 구문', 'r', 'feature')}${th(null, '검증', 'hide-sm')}${th(null, '승인', 'hide-sm')}</tr></thead>
+        <tbody>${rows.length ? rows.map((p) => {
+          const a = amap[p.id];
+          const files = p.files || [];
+          return `
+          <tr${a && a.myTurn ? ' class="my-turn"' : ''}>
+            <td data-col="id"><a class="prog" href="#/programs/${esc(p.id)}" title="코드 비교 열기">${esc(p.id)}</a></td>
+            <td data-col="title" class="nowrap">${p.title ? esc(p.title) : '<span class="muted">—</span>'}</td>
+            <td data-col="summary" class="hide-sm col-desc"><span class="clamp" title="${esc(p.summary || '')}">${p.summary ? esc(p.summary) : '<span class="muted">설명 없음</span>'}</span></td>
+            <td data-col="file" class="hide-sm hide-lg mono-sm">${esc(p.file)}</td>
+            <td data-col="status">${App.statusBadge(p.status)}</td>
+            <td data-col="approval" class="nowrap">${a ? App.badge(a.state) : '<span class="muted">—</span>'}</td>
+            <td data-col="turn" class="hide-sm nowrap">${a && a.myTurn ? '<span class="badge warn">내 차례</span>' : '<span class="muted">—</span>'}</td>
+            <td data-col="lines" class="r hide-sm">${n(p.lines)}</td>
+            <td data-col="statements" class="r hide-sm hide-lg">${n(p.statements)}</td>
+            <td data-col="files" class="r hide-sm hide-lg" title="${esc(files.map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${files.length ? n(files.length) : '<span class="muted">—</span>'}</td>
+            <td data-col="blockers" class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
+            <td data-col="runs" class="hide-sm nowrap">${p.runs ? `<a href="#/runs?program=${esc(p.id)}">${n(p.runs)}회</a>` : '<span class="muted">미검증</span>'}</td>
+            <td data-col="act" class="hide-sm nowrap">${a && a.state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적 보기</a>` : a && a.state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인 처리</a>` : '<span class="muted">—</span>'}</td>
+          </tr>`;
+        }).join('') : `<tr><td colspan="13"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>
             <p>${[state.status !== 'all' ? `상태 ‘${TABS.find((t) => t[0] === state.status)[1]}’` : '', state.q.trim() ? `검색어 ‘${esc(state.q.trim())}’` : '', ...active().map((k) => `${FILTER_LABEL[k]} ‘${esc(summary(k))}’`)].filter(Boolean).join(', ')} 조건을 모두 만족하는 프로그램이 없습니다.</p>
             <button class="btn sm" type="button" id="resetFilter">조건 모두 지우기</button></div></td></tr>`}
         </tbody>`;

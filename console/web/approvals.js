@@ -30,14 +30,17 @@
       <section class="card">
         <div class="toolbar"><div class="tabs" role="tablist" aria-label="승인 상태">${tabs.map(([k, label, fn]) => `<a class="tab" role="tab" href="#/approvals?tab=${k}" aria-selected="${k === cur[0]}">${label}<span class="cnt">${rows.filter(fn).length}</span></a>`).join('')}</div></div>
         ${list.length ? `<div class="table-wrap"><table class="t">
-          <thead><tr><th>프로그램</th><th>상태</th><th class="hide-sm">요청자</th><th>마지막 처리</th><th class="hide-sm">대상 변환본</th><th class="hide-sm">다음 처리</th><th></th></tr></thead>
-          <tbody>${list.map((x) => `<tr${x.myTurn ? ' class="my-turn"' : ''}><td><a class="prog" href="#/approvals/${esc(x.id)}">${esc(x.id)}</a><span class="sub">${esc(x.file)}</span></td>
-              <td>${B.badge(x.state)}</td>
-              <td class="hide-sm">${x.requesterName ? esc(x.requesterName) : '<span class="sub">—</span>'}</td>
-              <td>${x.last ? `${esc(x.last.actorName)} · ${App.VERB[x.last.action] || esc(x.last.action)}<span class="sub">${B.fmt(x.last.at)}</span>` : '<span class="sub">아직 없음</span>'}</td>
-              <td class="hide-sm mono">${B.short(x.javaSha, 12)}</td>
-              <td class="hide-sm">${esc(x.next)}</td>
-              <td><a class="btn sm ${x.myTurn ? 'primary' : ''}" href="#/approvals/${esc(x.id)}">${x.myTurn ? '처리' : '열기'}</a></td></tr>`).join('')}</tbody></table></div>`
+          <thead><tr><th>프로그램</th><th class="hide-sm">소스 파일</th><th>상태</th><th class="hide-sm">요청자</th><th>마지막 처리</th><th class="hide-sm">처리자</th><th class="hide-sm">처리 일시</th><th class="hide-sm">대상 변환본</th><th class="hide-sm">다음 처리</th><th><span class="vh">처리</span></th></tr></thead>
+          <tbody>${list.map((x) => `<tr${x.myTurn ? ' class="my-turn"' : ''}><td class="nowrap"><a class="prog" href="#/approvals/${esc(x.id)}">${esc(x.id)}</a></td>
+              <td class="hide-sm mono ell" title="${esc(x.file)}">${esc(x.file)}</td>
+              <td class="nowrap">${B.badge(x.state)}</td>
+              <td class="hide-sm nowrap">${x.requesterName ? esc(x.requesterName) : '<span class="sub">—</span>'}</td>
+              <td class="nowrap">${x.last ? (App.VERB[x.last.action] || esc(x.last.action)) : '<span class="sub">아직 없음</span>'}</td>
+              <td class="hide-sm nowrap">${x.last ? esc(x.last.actorName) : '<span class="sub">—</span>'}</td>
+              <td class="hide-sm nowrap num">${x.last ? B.fmt(x.last.at) : '<span class="sub">—</span>'}</td>
+              <td class="hide-sm mono" title="${esc(x.javaSha || '')}">${B.short(x.javaSha, 12)}</td>
+              <td class="hide-sm ell" title="${esc(x.next)}">${esc(x.next)}</td>
+              <td class="nowrap"><a class="btn sm ${x.myTurn ? 'primary' : ''}" href="#/approvals/${esc(x.id)}">${x.myTurn ? '처리' : '열기'}</a></td></tr>`).join('')}</tbody></table></div>`
           : `<div class="empty">${icon('stamp')}<h3>${emptyMsg[0]}</h3><p>${emptyMsg[1]}</p></div>`}
         <div class="t-foot"><span>보완 필요 프로그램 ${d.items.length - rows.length}개는 변환을 막는 구문이 해결되면 승인 대상이 됩니다.</span></div>
       </section>`;
@@ -105,11 +108,15 @@
             <ul class="checks">${d.conditions.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${icon(c.ok ? 'check' : 'x')}<span>${esc(c.label)}</span><small>${esc(c.sub)}</small></li>`).join('')}</ul></section>
           <section class="card"><div class="card-head"><h2>검증 실행</h2><span class="hint">현재 변환본 기준 ${runs.length}건${old ? ` · 이전 변환본 실행 ${old}건 제외` : ''}</span></div>
             ${runs.length ? `<div class="table-wrap"><table class="t">
-              <thead><tr><th>데이터셋</th><th class="r">레코드</th><th>결과</th><th class="hide-sm">산출물 해시 (SYSOUT)</th><th class="hide-sm">실행 시각</th></tr></thead>
+              <thead><tr><th>데이터셋</th><th class="hide-sm hide-lg">호출 프로그램</th><th class="hide-sm">빠진 입력</th><th class="r">레코드</th><th>결과</th><th class="r">일치 산출물</th><th class="hide-sm">산출물 해시 (SYSOUT)</th><th class="hide-sm">실행 시각</th></tr></thead>
               <tbody>${runs.map((r) => { const so = (r.artifactDetails || [])[0] || {};
-                return `<tr><td><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(App.dataset(r.dataset))}</a>${r.calledBy ? `<span class="sub"><span class="mono">${esc(r.calledBy)}</span>의 CALL로 실행</span>` : ''}${r.missing ? `<span class="sub">${esc(r.missing)} 없이 실행</span>` : ''}</td><td class="r">${n(r.records)}</td>
-                <td>${r.allSame ? `<span class="badge ok">${icon('check')}같음 ${r.sameArtifacts}/${r.artifacts}</span>` : '<span class="badge err">다름</span>'}</td>
-                <td class="hide-sm mono">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
+                return `<tr><td class="nowrap"><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(App.dataset(r.dataset))}</a></td>
+                <td class="hide-sm hide-lg mono nowrap" ${r.calledBy ? `title="${esc(r.calledBy)}의 CALL로 실행"` : ''}>${r.calledBy ? esc(r.calledBy) : '<span class="sub">—</span>'}</td>
+                <td class="hide-sm mono nowrap" ${r.missing ? `title="${esc(r.missing)} 없이 실행"` : ''}>${r.missing ? esc(r.missing) : '<span class="sub">—</span>'}</td>
+                <td class="r">${n(r.records)}</td>
+                <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}같음</span>` : '<span class="badge err">다름</span>'}</td>
+                <td class="r num">${r.sameArtifacts}/${r.artifacts}</td>
+                <td class="hide-sm mono" title="${esc(so.cobolSha256 || '')}">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
               : `<div class="empty sm"><p>현재 변환본으로 실행한 검증이 없습니다. 동등성 검증을 실행한 뒤 승인을 요청하세요.</p></div>`}</section>
         </div>
         <div class="stack">
@@ -171,9 +178,12 @@
       <header class="doc-head"><div><p class="doc-kind">COBOL 전환 동등성 증적 보고서</p><h2>${esc(t.program)} 이관 승인 증적</h2></div>
         <dl class="doc-meta"><dt>문서 번호</dt><dd class="mono">${esc(r.docNo)}</dd><dt>발행</dt><dd>${B.fmt(r.issuedAt)} · ${esc(r.issuedBy)}</dd><dt>프로젝트</dt><dd>${esc(App.cache.overview ? App.cache.overview.project : '')}</dd></dl></header>
       <section><h3>1. 승인 대상</h3><table class="dt"><tbody>
-        <tr><th>원본 COBOL</th><td class="mono">${esc(t.cobolFile)}<br><small>${esc(t.cobolSha)}</small></td></tr>
-        <tr><th>변환 Java</th><td class="mono">${esc(t.javaFile)}<br><small>${esc(t.javaSha)}</small></td></tr>
-        <tr><th>변환 엔진</th><td>${esc(t.converter)} · 런타임 ${esc(t.runtime)}</td></tr>
+        <tr><th>원본 COBOL</th><td class="mono">${esc(t.cobolFile)}</td></tr>
+        <tr><th>원본 SHA-256</th><td class="mono"><small>${esc(t.cobolSha)}</small></td></tr>
+        <tr><th>변환 Java</th><td class="mono">${esc(t.javaFile)}</td></tr>
+        <tr><th>변환본 SHA-256</th><td class="mono"><small>${esc(t.javaSha)}</small></td></tr>
+        <tr><th>변환 엔진</th><td>${esc(t.converter)}</td></tr>
+        <tr><th>런타임</th><td>${esc(t.runtime)}</td></tr>
         <tr><th>원본 실행 환경</th><td class="mono">${esc(t.baseline)}</td></tr></tbody></table></section>
       <section><h3>2. 동등성 검증 결과</h3><p>검증 ${r.runs.length}건, 산출물 ${arts.length}개 모두 원본과 바이트 단위로 같습니다.</p>
         <table class="dt"><thead><tr><th>데이터셋</th><th>산출물</th><th class="r">레코드</th><th class="r">크기</th><th>SHA-256 (원본 = 변환본)</th><th>판정</th></tr></thead><tbody>

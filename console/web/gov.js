@@ -12,7 +12,7 @@
   App.ACTIONS = {
     LOGIN_OK: '로그인', LOGIN_FAIL: '로그인 실패', ACCOUNT_LOCKED: '계정 잠김', ACCOUNT_UNLOCKED: '잠금 해제', LOGOUT: '로그아웃',
     SESSION_EXPIRED: '세션 만료', DENIED: '권한 없음', REAUTH_FAIL: '본인 확인 실패', PASSWORD_CHANGED: '비밀번호 변경',
-    SOURCE_VIEWED: '소스 조회', JAVA_DOWNLOADED: '변환본 내려받기', RUN_VIEWED: '검증 결과 조회',
+    SOURCE_VIEWED: '소스 조회', JAVA_DOWNLOADED: '변환본 내려받기', RUN_VIEWED: '검증 결과 조회', GRAPH_EXPORTED: '의존성 지도 내보내기',
     APPROVAL_REQUESTED: '승인 요청', APPROVAL_REVIEWED: '검토 완료', APPROVAL_APPROVED: '이관 승인', APPROVAL_REJECTED: '반려', APPROVAL_INVALIDATED: '승인 무효',
     EVIDENCE_EXPORTED: '증적 패키지 내려받기', REPORT_VIEWED: '증적 보고서 조회',
     AI_SENT: 'AI 외부 전송', AI_FAILED: 'AI 전송 실패', AI_BLOCKED: 'AI 전송 차단', AI_POLICY_CHANGED: 'AI 정책 변경',
@@ -20,7 +20,7 @@
   };
   App.ACTION_GROUPS = [
     ['접속', ['LOGIN_OK', 'LOGIN_FAIL', 'ACCOUNT_LOCKED', 'ACCOUNT_UNLOCKED', 'LOGOUT', 'SESSION_EXPIRED', 'DENIED', 'REAUTH_FAIL', 'PASSWORD_CHANGED']],
-    ['조회·내려받기', ['SOURCE_VIEWED', 'JAVA_DOWNLOADED', 'RUN_VIEWED', 'REPORT_VIEWED', 'EVIDENCE_EXPORTED']],
+    ['조회·내려받기', ['SOURCE_VIEWED', 'JAVA_DOWNLOADED', 'RUN_VIEWED', 'REPORT_VIEWED', 'EVIDENCE_EXPORTED', 'GRAPH_EXPORTED']],
     ['승인', ['APPROVAL_REQUESTED', 'APPROVAL_REVIEWED', 'APPROVAL_APPROVED', 'APPROVAL_REJECTED', 'APPROVAL_INVALIDATED']],
     ['AI 외부 전송', ['AI_SENT', 'AI_FAILED', 'AI_BLOCKED', 'AI_POLICY_CHANGED']],
     ['관리', ['USER_CREATED', 'ROLE_CHANGED', 'AUDIT_VERIFIED', 'AUDIT_EXPORTED']],
@@ -331,6 +331,7 @@
     navActive = active;
     const nav = [
       ['inventory', '#/', 'grid', '인벤토리'],
+      ['graph', '#/graph', 'link', '의존성 지도'],
       ['programs', '#/programs', 'code', '코드 비교'],
       ['runs', '#/runs', 'shield', '동등성 검증'],
       ['approvals', '#/approvals', 'stamp', '승인', turn],

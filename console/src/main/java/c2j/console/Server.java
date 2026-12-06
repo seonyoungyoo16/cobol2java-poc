@@ -75,6 +75,10 @@ public final class Server {
         Path govDir = null;
         boolean seed = false;
         String name = "CardDemo 배치";
+        Path catalog = null;
+        List<Path> gCobol = new ArrayList<>();
+        List<Path> gJcl = new ArrayList<>();
+        List<Path> gCopy = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--port" -> port = Integer.parseInt(args[++i]);
@@ -90,6 +94,13 @@ public final class Server {
                 case "--name" -> name = args[++i];
                 case "--gov" -> govDir = Path.of(args[++i]);
                 case "--seed-accounts" -> seed = true;
+                case "--catalog" -> catalog = Path.of(args[++i]);
+                case "--graph-cobol", "--graph-jcl", "--graph-copy" -> {
+                    List<Path> target = args[i].equals("--graph-cobol") ? gCobol : args[i].equals("--graph-jcl") ? gJcl : gCopy;
+                    while (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                        target.add(Path.of(args[++i]));
+                    }
+                }
                 default -> {
                     System.err.println("unknown option " + args[i]);
                     System.exit(1);
@@ -105,6 +116,17 @@ public final class Server {
         if (govDir == null) {
             govDir = root.resolve("out/governance");
         }
+        if (catalog == null) {
+            catalog = root.resolve("console/catalog.ko.tsv");
+        }
+        if (src.isEmpty() && gCobol.isEmpty() && gJcl.isEmpty()) {
+            // 기본 의존성 지도: CardDemo 전체(배치·온라인·DB2 확장)와 JCL·PROC
+            Path app = root.resolve("vendor/carddemo/app");
+            Path db2 = app.resolve("app-transaction-type-db2");
+            gCobol.addAll(List.of(app.resolve("cbl"), db2.resolve("cbl")));
+            gJcl.addAll(List.of(app.resolve("jcl"), app.resolve("proc"), db2.resolve("jcl")));
+            gCopy.addAll(List.of(app.resolve("cpy"), app.resolve("cpy-bms"), db2.resolve("cpy"), db2.resolve("dcl")));
+        }
         if (src.isEmpty()) {
             Path cbl = root.resolve("vendor/carddemo/app/cbl");
             try (var st = Files.list(cbl)) {
@@ -114,7 +136,10 @@ public final class Server {
         if (copy.isEmpty()) {
             copy.add(root.resolve("vendor/carddemo/app/cpy"));
         }
-        Workspace ws = new Workspace(name, src, copy, runs);
+        Workspace ws = new Workspace(name, src, copy, runs).withCatalog(catalog);
+        if (!gCobol.isEmpty() || !gJcl.isEmpty()) {
+            ws.withGraphScope(new Workspace.GraphScope(gCobol.isEmpty() ? src : gCobol, gJcl, gCopy.isEmpty() ? copy : gCopy));
+        }
         ClaudeClient claude = ClaudeClient.fromEnv();
         Governance gov = new Governance(govDir, Clock.systemUTC(), seed);
         Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist"), root), gov);
@@ -250,6 +275,13 @@ public final class Server {
         if (!method.equals("GET")) {
             throw new Governance.Denied(405, "허용되지 않는 요청입니다");
         }
+        if (seg.length == 1 && seg[0].equals("graph")) {
+            return ws.graphView();
+        }
+        if (seg.length == 2 && seg[0].equals("graph") && seg[1].equals("export")) {
+            exportGraph(ex, s, q.getOrDefault("format", "cypher"));
+            return GovApi.SENT;
+        }
         if (seg.length == 1 && seg[0].equals("overview")) {
             return ws.overview();
         }
@@ -271,6 +303,46 @@ public final class Server {
                     intParam(q, "limit", 200), "true".equals(q.get("onlyDiff")));
         }
         throw new Workspace.NotFound("없는 API입니다: " + path);
+    }
+
+    /** Neo4j 내보내기: cypher(붙여 넣어 실행) 또는 zip(LOAD CSV 용 CSV 2개와 스크립트). 감사 기록에 남긴다. */
+    private void exportGraph(HttpExchange ex, Governance.Session s, String format) throws IOException {
+        c2j.conv.DepGraph g = ws.graph();
+        byte[] body;
+        String name;
+        String type;
+        if (format.equals("zip")) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(bo)) {
+                Map<String, String> files = new LinkedHashMap<>();
+                files.put("nodes.csv", g.nodesCsv());
+                files.put("relationships.csv", g.edgesCsv());
+                files.put("load-csv.cypher", c2j.conv.DepGraph.loadCsvCypher());
+                files.put("graph.cypher", g.cypher());
+                for (Map.Entry<String, String> f : files.entrySet()) {
+                    z.putNextEntry(new java.util.zip.ZipEntry(f.getKey()));
+                    z.write(f.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    z.closeEntry();
+                }
+            }
+            body = bo.toByteArray();
+            name = "paritas-graph-csv.zip";
+            type = "application/zip";
+        } else if (format.equals("cypher")) {
+            body = g.cypher().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            name = "paritas-graph.cypher";
+            type = "text/plain; charset=utf-8";
+        } else {
+            throw new Workspace.NotFound("없는 내보내기 형식입니다: " + format);
+        }
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("format", format);
+        d.put("nodes", g.nodes().size());
+        d.put("edges", g.edges().size());
+        d.put("sha256", AuditLog.sha256(body));
+        gov.record(s, "GRAPH_EXPORTED", name, d);
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name + "\"");
+        send(ex, 200, type, body);
     }
 
     // ---------------------------------------------------------------- AI 검토 (외부 전송 정책)

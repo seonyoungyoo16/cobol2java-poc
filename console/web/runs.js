@@ -43,18 +43,21 @@
         </div>
         ${list.length ? `
         <div class="table-wrap"><table class="t">
-          <thead><tr><th>프로그램</th><th>데이터셋</th><th>판정</th><th class="hide-sm">산출물</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th></th></tr></thead>
-          <tbody>${list.map((r) => `
+          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
+          <tbody>${list.map((r) => { const subs = (r.subprograms || []).join(' · '); const note = App.datasetNote(r.dataset); const names = r.artifactNames.join(' · '); return `
             <tr>
-              <td><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a>${(r.subprograms || []).length ? `<span class="sub mono">CALL ${esc(r.subprograms.join(' · '))}</span>` : ''}</td>
-              <td>${esc(App.dataset(r.dataset))}<span class="sub">${esc(App.datasetNote(r.dataset))}</span></td>
-              <td>${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
-              <td class="hide-sm"><span class="num">${n(r.sameArtifacts)}/${n(r.artifacts)}</span> 일치<span class="sub mono">${esc(r.artifactNames.join(' · '))}</span></td>
+              <td class="nowrap"><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
+              <td class="hide-sm mono ell" ${subs ? `title="CALL ${esc(subs)}"` : ''}>${subs ? esc(subs) : '<span class="sub">—</span>'}</td>
+              <td class="nowrap">${esc(App.dataset(r.dataset))}</td>
+              <td class="hide-lg ell" ${note ? `title="${esc(note)}"` : ''}>${note ? esc(note) : '<span class="sub">—</span>'}</td>
+              <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
+              <td class="r num hide-sm">${n(r.sameArtifacts)}/${n(r.artifacts)}</td>
+              <td class="hide-lg mono ell" title="${esc(names)}">${esc(names)}</td>
               <td class="r hide-sm">${n(r.records)}</td>
               <td class="hide-sm">${amap[r.program] ? `<a href="#/approvals/${esc(r.program)}">${App.badge(amap[r.program].state)}</a>` : '—'}</td>
               <td class="hide-sm num nowrap">${App.time(r.generatedAt)}</td>
               <td class="nowrap"><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">상세</a></td>
-            </tr>`).join('')}</tbody></table></div>
+            </tr>`; }).join('')}</tbody></table></div>
         <div class="t-foot"><span>${n(list.length)}건${prog ? ` / 전체 ${n(runs.length)}건` : ''}</span><span>원본 GnuCOBOL 3.1.2 · 변환본 Java 21</span></div>`
         : `<div class="empty">${icon('shield')}<h3>${prog ? `${esc(prog)}의 검증 기록이 없습니다` : '아직 검증 기록이 없습니다'}</h3>
             <p>프로젝트 폴더에서 아래 명령으로 원본과 변환본을 실행해 비교하면 여기에 결과가 나타납니다.</p>
@@ -117,8 +120,8 @@
           </dl></div></section>
         <section class="card"><div class="card-head"><h2>파일 구성 <span class="hint">JCL DD · 소스의 SELECT/FD/OPEN에서 읽음</span></h2></div>
           <div class="table-wrap"><table class="t">
-            <thead><tr><th>DD</th><th>조직</th><th class="hide-sm">접근</th><th class="r">레코드</th><th class="hide-sm">키 (위치:길이)</th><th>열기</th></tr></thead>
-            <tbody>${r.files.map((f) => `<tr><td class="mono">${esc(f.dd)}</td><td>${esc(App.orgLabel(f.organization))}</td><td class="hide-sm">${f.access === 'RANDOM' ? '키 조회' : f.access === 'SEQUENTIAL' ? '순차' : esc(f.access)}</td><td class="r">${n(f.recordLength)}</td><td class="hide-sm mono">${f.key === '-' ? '—' : esc(f.key)}${f.alternateKeys !== '-' ? ` <span style="color:var(--text-3)">보조 ${esc(f.alternateKeys)}</span>` : ''}</td><td>${esc(openLabel(f.open))}</td></tr>`).join('')}</tbody>
+            <thead><tr><th>DD</th><th>조직</th><th class="hide-sm">접근</th><th class="r">레코드</th><th class="hide-sm">키 (위치:길이)</th><th class="hide-sm">보조 키</th><th>열기</th></tr></thead>
+            <tbody>${r.files.map((f) => `<tr><td class="mono">${esc(f.dd)}</td><td class="nowrap">${esc(App.orgLabel(f.organization))}</td><td class="hide-sm nowrap">${f.access === 'RANDOM' ? '키 조회' : f.access === 'SEQUENTIAL' ? '순차' : esc(f.access)}</td><td class="r">${n(f.recordLength)}</td><td class="hide-sm mono">${f.key === '-' ? '—' : esc(f.key)}</td><td class="hide-sm mono">${!f.alternateKeys || f.alternateKeys === '-' ? '—' : esc(f.alternateKeys)}</td><td class="nowrap">${esc(openLabel(f.open))}</td></tr>`).join('')}</tbody>
           </table></div></section>
       </div>
 
