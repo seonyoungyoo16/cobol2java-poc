@@ -107,7 +107,7 @@
             ${runs.length ? `<div class="table-wrap"><table class="t">
               <thead><tr><th>데이터셋</th><th class="r">레코드</th><th>결과</th><th class="hide-sm">산출물 해시 (SYSOUT)</th><th class="hide-sm">실행 시각</th></tr></thead>
               <tbody>${runs.map((r) => { const so = (r.artifactDetails || [])[0] || {};
-                return `<tr><td><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(App.dataset(r.dataset))}</a>${r.missing ? `<span class="sub">${esc(r.missing)} 없이 실행</span>` : ''}</td><td class="r">${n(r.records)}</td>
+                return `<tr><td><a href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(App.dataset(r.dataset))}</a>${r.calledBy ? `<span class="sub"><span class="mono">${esc(r.calledBy)}</span>의 CALL로 실행</span>` : ''}${r.missing ? `<span class="sub">${esc(r.missing)} 없이 실행</span>` : ''}</td><td class="r">${n(r.records)}</td>
                 <td>${r.allSame ? `<span class="badge ok">${icon('check')}같음 ${r.sameArtifacts}/${r.artifacts}</span>` : '<span class="badge err">다름</span>'}</td>
                 <td class="hide-sm mono">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
               : `<div class="empty sm"><p>현재 변환본으로 실행한 검증이 없습니다. 동등성 검증을 실행한 뒤 승인을 요청하세요.</p></div>`}</section>

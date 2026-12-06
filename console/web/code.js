@@ -14,13 +14,25 @@
     'for if implements import instanceof int long new null package private protected public return short static super switch this ' +
     'throw throws true false try void while var record').split(' '));
 
+  // 고정 형식의 열(7·8·73열)은 바이트 위치다. 한글은 UTF-8 로 3바이트이므로 글자 위치로 바꿔 자른다.
+  function byteCol(line, col) {
+    let bytes = 0;
+    for (let i = 0; i < line.length; i++) {
+      if (bytes >= col) return i;
+      const c = line.codePointAt(i);
+      bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+      if (c >= 0x10000) i++;
+    }
+    return line.length;
+  }
   function hiCobol(line) {
-    const seq = line.slice(0, 6);
-    const ind = line.charAt(6);
-    const body = line.slice(7, 72);
-    const tail = line.slice(72);
+    const c6 = byteCol(line, 6), c7 = byteCol(line, 7), c72 = byteCol(line, 72);
+    const seq = line.slice(0, c6);
+    const ind = line.slice(c6, c7);
+    const body = line.slice(c7, c72);
+    const tail = line.slice(c72);
     if (ind === '*' || ind === '/') {
-      return { cmt: true, html: `<span class="tok-seq">${esc(seq)}</span><span class="tok-c">${esc(line.slice(6, 72))}</span><span class="tok-seq">${esc(tail)}</span>` };
+      return { cmt: true, html: `<span class="tok-seq">${esc(seq)}</span><span class="tok-c">${esc(line.slice(c6, c72))}</span><span class="tok-seq">${esc(tail)}</span>` };
     }
     let out = '';
     const re = /('[^']*'?|"[^"]*"?)|([A-Za-z0-9][A-Za-z0-9-]*)|(\s+)|(.)/g;

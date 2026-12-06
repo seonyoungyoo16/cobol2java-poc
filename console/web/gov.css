@@ -37,7 +37,7 @@ a.q { color: inherit; text-decoration: none; }
 .login-brand { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 16px; }
 .login-brand svg { width: 30px; height: 30px; display: block; }
 .login-brand rect { fill: #3a73e0; }
-.login-brand path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.login-brand path { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; }
 .login-side h1 { color: #fff; font-size: clamp(24px, 2.2vw, 34px); line-height: 1.35; margin: auto 0 0; letter-spacing: -.02em; }
 .login-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
 .login-points li { display: flex; gap: 12px; }

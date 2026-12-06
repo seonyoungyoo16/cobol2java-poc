@@ -22,7 +22,7 @@
     if (!alive()) return;
     const amap = Object.fromEntries(ap.items.map((x) => [x.id, x]));
     const prog = query.program || '';
-    const list = prog ? runs.filter((r) => r.program === prog) : runs;
+    const list = prog ? runs.filter((r) => r.program === prog || (r.subprograms || []).includes(prog)) : runs;
     const pass = runs.filter((r) => r.allSame).length;
     const programs = new Set(runs.map((r) => r.program)).size;
     main.innerHTML = `
@@ -46,7 +46,7 @@
           <thead><tr><th>프로그램</th><th>데이터셋</th><th>판정</th><th class="hide-sm">산출물</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th></th></tr></thead>
           <tbody>${list.map((r) => `
             <tr>
-              <td><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
+              <td><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a>${(r.subprograms || []).length ? `<span class="sub mono">CALL ${esc(r.subprograms.join(' · '))}</span>` : ''}</td>
               <td>${esc(App.dataset(r.dataset))}<span class="sub">${esc(App.datasetNote(r.dataset))}</span></td>
               <td>${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
               <td class="hide-sm"><span class="num">${n(r.sameArtifacts)}/${n(r.artifacts)}</span> 일치<span class="sub mono">${esc(r.artifactNames.join(' · '))}</span></td>

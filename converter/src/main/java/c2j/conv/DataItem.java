@@ -22,6 +22,8 @@ public final class DataItem {
     public String redefinesName;
     public DataItem redefines;
     public int occurs = 1;
+    /** OCCURS 절이 있는지 (OCCURS 1 TIMES 도 표다). */
+    public boolean hasOccurs;
     public boolean occursDepending;
     public boolean signSeparate;
     public boolean justified;
@@ -29,6 +31,11 @@ public final class DataItem {
     public Object value;
     public final List<Object[]> conditionValues = new ArrayList<>(); // {lo, hi(or null)}
     public String fileName; // FD 레코드면 파일 이름
+    /** 변환기가 만든 특수 레지스터 (RETURN-CODE). 저장 영역은 런타임이 실행 단위에 하나 둔다. */
+    public boolean special;
+    /** EXTERNAL (01/77): 실행 단위의 프로그램들이 같은 저장 영역을 쓴다 (RT-41). */
+    public boolean external;
+    public static final String RETURN_CODE = "RETURN-CODE";
 
     public int offset;
     public int length;
@@ -65,7 +72,7 @@ public final class DataItem {
     /** OCCURS가 자신이나 상위에 있는지. */
     public boolean isTabled() {
         for (DataItem d = this; d != null; d = d.parent) {
-            if (d.occurs > 1 || d.occursDepending) {
+            if (d.hasOccurs) {
                 return true;
             }
         }

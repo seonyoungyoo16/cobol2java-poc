@@ -117,7 +117,7 @@ public final class Server {
         Workspace ws = new Workspace(name, src, copy, runs);
         ClaudeClient claude = ClaudeClient.fromEnv();
         Governance gov = new Governance(govDir, Clock.systemUTC(), seed);
-        Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist")), gov);
+        Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist"), root), gov);
         s.start();
         System.out.println("console ready: http://127.0.0.1:" + s.port() + "/");
         System.out.println("governance: " + govDir.toAbsolutePath().normalize() + (seed ? " (seed accounts)" : ""));
@@ -335,17 +335,17 @@ public final class Server {
         if (((Number) p.get("today")).longValue() >= ((Number) p.get("daily")).longValue()) {
             throw new Governance.Denied(429, "오늘 전송 한도(" + p.get("daily") + "건)를 모두 썼습니다. 보안관리자에게 한도 조정을 요청하세요.");
         }
-        Map<String, Object> pay = assistant.payload(id);
-        if (!pay.get("sha256").equals(Governance.str(req, "sha256"))) {
+        Assistant.Prepared pay = assistant.prepare(id);
+        if (!pay.sha256().equals(Governance.str(req, "sha256"))) {
             throw new Governance.Denied(409, "확인한 뒤로 보낼 내용이 바뀌었습니다. 다시 확인해 주세요.");
         }
         String url = (String) p.get("url");
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("model", model);
         d.put("host", URI.create(url).getHost());
-        d.put("bytes", pay.get("bytes"));
-        d.put("files", (long) ((List<?>) pay.get("files")).size());
-        d.put("sha256", pay.get("sha256"));
+        d.put("bytes", pay.bytes());
+        d.put("files", (long) pay.files().size());
+        d.put("sha256", pay.sha256());
         gov.record(s, "AI_SENT", id, d);
         ClaudeClient client = assistant.client().withBaseUrl(url);
         ex.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
@@ -354,7 +354,10 @@ public final class Server {
         ex.sendResponseHeaders(200, 0);
         OutputStream os = ex.getResponseBody();
         try {
-            assistant.run(id, model, ev -> {
+            assistant.run(pay, model, ev -> {
+                if ("error".equals(ev.get("type"))) {
+                    failed(s, id, d, ev);
+                }
                 try {
                     os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
                     os.flush();
@@ -363,13 +366,27 @@ public final class Server {
                 }
             }, client);
         } catch (Assistant.Rejected e) {
-            os.write((Json.write(Map.of("type", "error", "message", e.getMessage())) + "\n").getBytes(StandardCharsets.UTF_8));
+            Map<String, Object> ev = Map.of("type", "error", "message", e.getMessage(), "reason", "rejected", "transmitted", false);
+            failed(s, id, d, ev);
+            os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
         }
         try {
             os.close();
         } catch (IOException ignored) {
             // 화면이 먼저 닫혔다
         }
+    }
+
+    /** AI_SENT 뒤에 검토가 실패하면 원인을 남긴다. transmitted=false 면 본문이 이 PC 밖으로 나가지 않았고 하루 한도에서 빠진다. */
+    private void failed(Governance.Session s, String id, Map<String, Object> sent, Map<String, Object> ev) {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("host", sent.get("host"));
+        d.put("model", sent.get("model"));
+        d.put("sha256", sent.get("sha256"));
+        d.put("reason", ev.get("reason"));
+        d.put("transmitted", ev.get("transmitted"));
+        d.put("message", ev.get("message"));
+        gov.audit.append(s.userId, gov.user(s.userId).role.name(), s.ip, "AI_FAILED", id, "fail", d);
     }
 
     static int intParam(Map<String, String> q, String k, int def) {
@@ -396,7 +413,7 @@ public final class Server {
 
     private static final Map<String, String> TYPES = Map.of(
             "html", "text/html; charset=utf-8", "css", "text/css; charset=utf-8",
-            "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "ico", "image/x-icon");
+            "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "ico", "image/x-icon", "png", "image/png");
 
     private void staticFile(HttpExchange ex) throws IOException {
         try (ex) {

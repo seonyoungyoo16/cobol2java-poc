@@ -29,6 +29,10 @@ public final class CobolProgramModel {
     /** GO TO 가 있으면 문단 번호로 실행하는 틀로 생성한다. */
     public boolean usesGoTo;
     public boolean hasExecCics;
+    /** 변환 시점 컴파일 옵션 (docs/spec/compile-options.md). */
+    public CompileOptions options = CompileOptions.DEFAULT;
+    /** 소스의 PROGRAM COLLATING SEQUENCE 가 EBCDIC 알파벳을 가리킨다. */
+    public boolean collateEbcdic;
 
     public record Diagnostic(String where, String feature, String message) {
     }
@@ -44,7 +48,14 @@ public final class CobolProgramModel {
         public String status;
         public final List<DataItem> records = new ArrayList<>();
         public int recordLength;
+        /** RECORD IS VARYING IN SIZE FROM min TO max DEPENDING ON 항목 (가변 길이 순차 파일). */
+        public boolean varying;
+        public int minLength;
+        public int maxLength;
+        public String dependingOn;
         public Token at;
+        /** FD ... EXTERNAL: 파일 연결과 레코드 영역을 실행 단위가 나눠 쓴다 (RT-41). */
+        public boolean external;
 
         public FileDef(String name) {
             this.name = name;

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>서비스명·아이콘 후보</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../../web/app.css">
+  <link rel="stylesheet" href="../../web/gov.css">
+  <style>
+    body { background: #eceef2; }
+    .board { padding: 24px clamp(16px, 3vw, 40px) 48px; display: flex; flex-direction: column; gap: 20px; }
+    .board > header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+    .board h1 { margin: 0; font-size: 20px; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 3px; gap: 2px; }
+    .seg button { border: 0; background: transparent; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; color: var(--text-2); display: inline-flex; gap: 8px; align-items: center; }
+    .seg button[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary); }
+    .seg svg { width: 18px; height: 18px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .card > h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); padding: 10px 14px; border-bottom: 1px solid var(--line-soft); background: var(--head); }
+    .frame .login { min-height: 560px; }
+    .frame .login-card { box-shadow: none; }
+    .col { display: flex; flex-direction: column; gap: 20px; }
+    /* 브라우저 탭 */
+    .tabs { display: flex; gap: 2px; background: #dfe3ea; padding: 8px 8px 0; }
+    .tab { display: flex; align-items: center; gap: 8px; background: #fff; border-radius: 8px 8px 0 0; padding: 8px 12px; font-size: 12px; flex: 0 1 220px; min-width: 0; }
+    .tab.off { background: transparent; color: var(--text-2); }
+    .tab img, .tab svg { width: 16px; height: 16px; flex: none; }
+    .tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .url { background: #fff; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); font-family: var(--mono); }
+    /* 크기별 */
+    .sizes { display: flex; flex-wrap: wrap; gap: 18px; padding: 16px; align-items: flex-end; }
+    .sizes figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); }
+    .sizes .dark { background: #202124; border-radius: 8px; padding: 10px; }
+    .sizes .light { background: #f1f3f4; border-radius: 8px; padding: 10px; }
+    /* 사이드바·모바일 상단 */
+    .side-demo { display: grid; grid-template-columns: 232px 1fr; min-height: 210px; }
+    .side-demo .side { position: static; height: auto; }
+    .side-demo .ghost { background: var(--bg); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ghost i { display: block; height: 10px; border-radius: 4px; background: #e3e6eb; }
+    .mob { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px; border-top: 1px solid var(--line); }
+    .mob .brand-sm { padding: 0; gap: 8px; font-size: 15px; }
+    .mob .brand-sm .brand-mark svg { width: 24px; height: 24px; }
+    .why { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-2); }
+    .why b { color: var(--text); }
+    .why dl { margin: 0; display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; }
+    .why dt { color: var(--text-3); }
+    .why dd { margin: 0; }
+    @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 860px) {
+      .frame .login { grid-template-columns: 1fr; }
+      .frame .login-side { padding: 28px; }
+      .side-demo { grid-template-columns: 1fr; }
+      .side-demo .ghost { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z"/><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></symbol>
+  </defs></svg>
+
+  <div class="board">
+    <header>
+      <h1>서비스명·아이콘 후보</h1>
+      <div class="seg" role="group" aria-label="후보 선택" id="seg"></div>
+    </header>
+    <div class="grid">
+      <div class="card frame"><h2>로그인 화면</h2><div id="login"></div></div>
+      <div class="col">
+        <div class="card"><h2>브라우저 탭</h2><div id="tabs"></div></div>
+        <div class="card"><h2>파비콘 크기별 (16 · 32 · 48 · 앱 아이콘)</h2><div class="sizes" id="sizes"></div></div>
+        <div class="card"><h2>사이드바 · 모바일 상단</h2><div id="side"></div></div>
+        <div class="card"><h2>이름 근거</h2><div class="why" id="why"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 아이콘은 32 격자. 16px 에서도 읽히도록 선 두께 3, 요소 2개 이하.
+    const C = {
+      paritas: {
+        name: 'Paritas', ko: '파리타스', sub: 'COBOL → Java',
+        // 등호: 원본과 변환본이 같다. 위 막대 가운데의 작은 틈은 바이트 단위 대조를 뜻한다.
+        mark: (bg) => `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="32" rx="7" fill="${bg}"/><path d="M8.5 12h6.2M17.3 12h6.2M8.5 20h15" stroke="#fff" stroke-width="3.2" stroke-linecap="round" fill="none"/></svg>`,
+        why: [
+          ['뜻', '라틴어 paritas(같음, 동등). 패리티 검사(parity)의 어원이라 개발자에게 "같은지 대조한다"로 읽힘'],
+          ['한국어', '파리타스 — 4음절, 받침 없음, 영업 자리에서 부르기 쉬움'],
+          ['겹침', '검색에서 같은 이름의 소프트웨어 제품은 찾지 못함 (상표 출원 조회는 아직 안 함)'],
+          ['아이콘', '등호. 위 막대의 틈은 "바이트 단위로 쪼개서 대조"를 뜻함'],
+        ],
+      },
+      twinrun: {
+        name: 'TwinRun', ko: '트윈런', sub: 'COBOL → Java',
+        // 나란히 달리는 두 실행: 같은 입력으로 원본과 변환본을 함께 실행한다.
+        mark: (bg) => `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="32" rx="7" fill="${bg}"/><path d="M8 11.5h12.5M17 8l3.5 3.5L17 15M8 20.5h12.5M17 17l3.5 3.5L17 24" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
+        why: [
+          ['뜻', '쌍둥이 실행. 같은 입력으로 원본과 변환본을 나란히 돌려 결과를 비교하는 방식을 그대로 이름에 담음'],
+          ['한국어', '트윈런 — 3음절, 무엇을 하는지 설명 없이 짐작됨'],
+          ['겹침', '같은 이름의 소프트웨어 제품은 찾지 못함. "Twin Runners" 게임은 있음 (상표 출원 조회는 아직 안 함)'],
+          ['아이콘', '나란히 가는 화살표 두 개 = 두 실행'],
+        ],
+      },
+    };
+    const PRIMARY = '#1d5bd6', LOGIN = '#3a73e0';
+    let cur = new URLSearchParams(location.search).get('c') || 'paritas';
+    const uri = (svg) => 'data:image/svg+xml,' + encodeURIComponent(svg);
+    const ic = (id) => `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+
+    function render() {
+      const c = C[cur];
+      document.getElementById('seg').innerHTML = Object.entries(C).map(([k, v]) =>
+        `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${v.mark(PRIMARY)}${v.name}</button>`).join('');
+      document.getElementById('login').innerHTML = `<div class="login">
+        <section class="login-side">
+          <div class="login-brand"><span class="brand-mark">${c.mark(LOGIN)}</span><b>${c.name}</b></div>
+          <h1>원본과 같다는 것을<br>증명하고, 승인하고, 남깁니다</h1>
+          <ul class="login-points">
+            <li>${ic('shield')}<span><b>동등성 검증</b>원본 COBOL과 변환 Java의 실행 결과를 바이트 단위로 대조</span></li>
+            <li>${ic('stamp')}<span><b>직무 분리 승인</b>요청·검토·이관 승인을 서로 다른 담당자가 처리</span></li>
+            <li>${ic('hash')}<span><b>변경 불가 감사 기록</b>모든 접속과 처리를 해시 체인으로 연결해 보관</span></li>
+          </ul>
+        </section>
+        <section class="login-main">
+          <div class="login-card">
+            <h2>로그인</h2>
+            <p class="login-sub">사내 계정으로 로그인하세요.</p>
+            <label class="field"><span>아이디</span><span class="input">${ic('users')}<input value="mh.jung" readonly></span></label>
+            <label class="field"><span>비밀번호</span><span class="input">${ic('lock')}<input type="password" value="xxxxxxxxxx" readonly></span></label>
+            <button class="btn primary block" type="button">로그인</button>
+          </div>
+        </section>
+      </div>`;
+      const fav = uri(c.mark(PRIMARY));
+      document.getElementById('tabs').innerHTML = `<div class="tabs">
+        <div class="tab"><img src="${fav}" alt=""><span>인벤토리 · ${c.name}</span></div>
+        <div class="tab off"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#c4c8cf"/></svg><span>사내 메일</span></div>
+      </div><div class="url">127.0.0.1:8790/#/</div>`;
+      document.getElementById('sizes').innerHTML = [16, 32, 48].map((s) =>
+        `<figure><div class="light"><img src="${fav}" width="${s}" height="${s}" alt=""></div>${s}</figure>`).join('') +
+        `<figure><div class="dark"><img src="${fav}" width="16" height="16" alt=""></div>16 어두운 탭</figure>` +
+        `<figure><div class="light"><img src="${fav}" width="72" height="72" alt=""></div>앱 아이콘</figure>`;
+      document.getElementById('side').innerHTML = `<div class="side-demo">
+        <aside class="side"><a class="brand"><span class="brand-mark">${c.mark(PRIMARY)}</span>
+          <span class="brand-text"><b>${c.name}</b><small>${c.sub}</small></span></a>
+          <div class="project"><span class="project-label">프로젝트</span><span class="project-name">CardDemo 배치</span></div></aside>
+        <div class="ghost"><i style="width:40%"></i><i style="width:90%"></i><i style="width:75%"></i><i style="width:82%"></i></div>
+      </div>
+      <div class="mob"><span style="width:32px;display:inline-flex;justify-content:center">${ic('menu')}</span>
+        <a class="brand brand-sm"><span class="brand-mark">${c.mark(PRIMARY)}</span><b>${c.name}</b></a></div>`;
+      document.getElementById('why').innerHTML = `<div><b>${c.name}</b> (${c.ko})</div><dl>${c.why.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+      document.querySelector('link[rel=icon]').href = fav;
+      document.title = `${c.name} · 서비스명·아이콘 후보`;
+    }
+    document.getElementById('seg').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-k]');
+      if (!b) return;
+      cur = b.dataset.k;
+      history.replaceState(null, '', '?c=' + cur);
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

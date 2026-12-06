@@ -43,12 +43,27 @@ public final class Parser {
     }
 
     public static CobolProgramModel parse(Lexer lexer, String sourceFile) {
+        return parse(lexer, sourceFile, CompileOptions.DEFAULT);
+    }
+
+    /** 컴파일 옵션을 적용해 파싱한다: BINSIZE 는 레이아웃, ARITH 는 자릿수 한도 (docs/spec/compile-options.md). */
+    public static CobolProgramModel parse(Lexer lexer, String sourceFile, CompileOptions options) {
         Parser ps = new Parser(lexer.tokens());
+        ps.m.options = options;
         ps.m.sourceFile = sourceFile;
         ps.m.sourceLines = lexer.sourceLines();
         ps.m.copybooks.addAll(lexer.copybooks());
         for (String prob : lexer.problems()) {
             ps.m.diagnostics.add(new CobolProgramModel.Diagnostic(prob.split(" ")[0], "SOURCE", prob));
+        }
+        for (Token k : lexer.tokens()) {
+            if (k.kind() == Token.Kind.NUMBER) {
+                int digits = (int) k.text().chars().filter(Character::isDigit).count();
+                if (digits > options.maxDigits()) {
+                    ps.m.diag(k, "ARITH", "numeric literal has " + digits + " digits; ARITH=" + options.get("ARITH")
+                            + " allows " + options.maxDigits());
+                }
+            }
         }
         ps.parseProgram();
         return ps.m;
@@ -135,11 +150,32 @@ public final class Parser {
         next();
         next();
         acceptPeriod();
+        java.util.Set<String> ebcdicAlphabets = new java.util.HashSet<>();
+        String collating = null;
         while (!atEof() && !isDivision("DATA") && !isDivision("PROCEDURE")) {
             if (peek().is("SELECT")) {
                 parseSelect();
+            } else if (peek().is("ALPHABET")) {
+                next();
+                String name = next().text();
+                accept("IS");
+                if (peek().is("EBCDIC")) {
+                    ebcdicAlphabets.add(name);
+                }
+            } else if (peek().is("COLLATING") && peek(1).is("SEQUENCE")) {
+                next();
+                next();
+                accept("IS");
+                collating = next().text();
             } else {
                 next();
+            }
+        }
+        if (collating != null) {
+            if (ebcdicAlphabets.contains(collating) || collating.equals("EBCDIC")) {
+                m.collateEbcdic = true;
+            } else if (!collating.equals("NATIVE") && !collating.equals("STANDARD-1")) {
+                m.diag(peek(), "COLLATE", "PROGRAM COLLATING SEQUENCE " + collating + " (only EBCDIC alphabets are supported)");
             }
         }
     }
@@ -262,7 +298,26 @@ public final class Parser {
             m.files.put(name, f);
         }
         while (!atEof() && peek().kind() != Token.Kind.PERIOD) {
-            next();
+            Token t = next();
+            if (t.is("EXTERNAL")) {
+                f.external = true;
+            } else if (t.is("VARYING")) {
+                // RECORD IS VARYING IN SIZE [FROM n] [TO m] [CHARACTERS] [DEPENDING ON 항목]
+                f.varying = true;
+                accept("IN");
+                accept("SIZE");
+                if (accept("FROM")) {
+                    f.minLength = Integer.parseInt(next().text());
+                }
+                if (accept("TO")) {
+                    f.maxLength = Integer.parseInt(next().text());
+                }
+                accept("CHARACTERS");
+                if (accept("DEPENDING")) {
+                    accept("ON");
+                    f.dependingOn = next().text();
+                }
+            }
         }
         acceptPeriod();
         parseEntries(DataItem.Section.FILE, f);
@@ -289,6 +344,11 @@ public final class Parser {
                 byName.computeIfAbsent(name, k -> new ArrayList<>()).add(d);
             }
             if (level == 88) {
+                if (name == null) {
+                    // 조건 이름이 없는 88 (예: 이름 자리에 리터럴이 온 경우) — 생성기에 넘기지 않는다
+                    m.diag(levelTok, "88", "condition name expected");
+                    continue;
+                }
                 if (lastNon88 == null) {
                     m.diag(levelTok, "DATA", "88 without parent");
                 } else {
@@ -366,6 +426,25 @@ public final class Parser {
         }
     }
 
+    /**
+     * 특수 레지스터 RETURN-CODE (RT-32). 선언하지 않아도 쓸 수 있는 S9(9) BINARY 항목이다.
+     * 실행 단위 전체가 한 값을 나눠 쓰고(피호출 프로그램이 바꾸면 호출자도 본다), 프로그램이 끝나면 종료 코드가 된다.
+     * 같은 이름을 직접 선언한 프로그램은 그 선언을 따른다.
+     */
+    private void declareReturnCode() {
+        if (byName.containsKey(DataItem.RETURN_CODE)) {
+            return;
+        }
+        DataItem d = new DataItem(1, DataItem.RETURN_CODE, peek(), DataItem.Section.WORKING);
+        d.pic = Pic.parse("S9(9)");
+        d.usage = DataItem.Usage.BINARY;
+        d.special = true;
+        layout(d, 0, List.of(d));
+        assignStorage(d, d);
+        byName.computeIfAbsent(d.name, k -> new ArrayList<>()).add(d);
+        m.roots.add(d);
+    }
+
     private void layout(DataItem d, int off, List<DataItem> siblings) {
         d.offset = off;
         if (d.isElementary()) {
@@ -403,7 +482,8 @@ public final class Parser {
             };
         }
         return switch (d.usage) {
-            case BINARY, COMP5 -> d.pic.digits() <= 4 ? 2 : d.pic.digits() <= 9 ? 4 : 8;
+            case BINARY, COMP5 -> d.pic.digits() <= 2 && m.options.binaryOneByte() ? 1
+                    : d.pic.digits() <= 4 ? 2 : d.pic.digits() <= 9 ? 4 : 8;
             case PACKED -> d.pic.digits() / 2 + 1;
             default -> d.pic.displayLength() + (d.signSeparate ? 1 : 0);
         };
@@ -428,6 +508,10 @@ public final class Parser {
                 accept("IS");
                 Token pic = next();
                 d.pic = Pic.parse(pic.text());
+                if (d.pic.digits() > m.options.maxDigits()) {
+                    m.diag(pic, "ARITH", "PICTURE " + pic.text() + " has " + d.pic.digits() + " digits; ARITH="
+                            + m.options.get("ARITH") + " allows " + m.options.maxDigits());
+                }
                 if (d.pic.category() == Pic.Category.NUMERIC_EDITED || d.pic.category() == Pic.Category.ALPHANUMERIC_EDITED) {
                     d.usage = DataItem.Usage.DISPLAY;
                 }
@@ -452,6 +536,7 @@ public final class Parser {
                     d.value = parseLiteralValue();
                 }
             } else if (accept("OCCURS")) {
+                d.hasOccurs = true;
                 Token n = next();
                 d.occurs = Integer.parseInt(n.text());
                 if (accept("TO")) {
@@ -462,6 +547,13 @@ public final class Parser {
                     accept("ON");
                     next();
                     d.occursDepending = true;
+                }
+                // docs/spec/occurs.md OC-01, OC-02
+                if (d.level == 1 || d.level == 77 || d.level == 66) {
+                    m.diag(n, "OCCURS", "OCCURS is not allowed on level " + d.level + ": " + d.displayName());
+                }
+                if (d.occurs < 1) {
+                    m.diag(n, "OCCURS", "OCCURS count must be greater than zero: " + d.displayName());
                 }
                 while (peek().is("ASCENDING") || peek().is("DESCENDING") || peek().is("INDEXED")) {
                     next();
@@ -490,8 +582,17 @@ public final class Parser {
                 if (peek().is("LEFT") || peek().is("RIGHT")) {
                     next();
                 }
-            } else if (accept("GLOBAL") || accept("EXTERNAL")) {
-                // 무시
+            } else if (accept("GLOBAL")) {
+                // 중첩 프로그램이 없으므로 효과 없음
+            } else if (peek().is("EXTERNAL")) {
+                Token x = next();
+                if (d.level != 1 && d.level != 77) {
+                    m.diag(x, "EXTERNAL", "EXTERNAL is only allowed on level 01/77");
+                } else if (d.section != DataItem.Section.WORKING) {
+                    m.diag(x, "EXTERNAL", "EXTERNAL is only supported in WORKING-STORAGE");
+                } else {
+                    d.external = true;
+                }
             } else {
                 m.diag(k, "DATA", "unknown data clause: " + k.text());
                 next();
@@ -541,14 +642,25 @@ public final class Parser {
             return new NumLit((k.text().equals("-") ? "-" : "") + next().text());
         }
         if (k.is("ALL")) {
-            m.diag(k, "ALL-LITERAL", "ALL literal is not supported");
-            next();
-            return new Fig("SPACE");
+            return allLiteral(k);
         }
         if (k.kind() == Token.Kind.WORD && FIGURATIVE.contains(k.text())) {
             return new Fig(figName(k.text()));
         }
         throw new ParseError(k, "literal expected");
+    }
+
+    /** ALL 다음: 영숫자 리터럴이면 반복 리터럴, 표의 상수면 그 상수 (ALL SPACES = SPACES). ALL 은 이미 읽었다. */
+    private Expr allLiteral(Token all) {
+        Token v = next();
+        if (v.kind() == Token.Kind.STRING && !v.text().isEmpty()) {
+            return new AllLit(v.text());
+        }
+        if (v.kind() == Token.Kind.WORD && FIGURATIVE.contains(v.text())) {
+            return new Fig(figName(v.text()));
+        }
+        m.diag(all, "ALL-LITERAL", "ALL must be followed by a nonnumeric literal or a figurative constant");
+        return new Fig("SPACE");
     }
 
     private static String figName(String w) {
@@ -563,7 +675,12 @@ public final class Parser {
 
     // ================================================================ PROCEDURE
 
+    /** 절차부 문장(마침표까지) 번호와, 그 문장에 NEXT SENTENCE 가 있는지. */
+    private int sentenceId;
+    private boolean sentenceUsesNext;
+
     private void parseProcedure() {
+        declareReturnCode();
         next();
         next();
         if (accept("USING")) {
@@ -620,7 +737,14 @@ public final class Parser {
                 continue;
             }
             int before = p;
-            current.addAll(parseStatements());
+            sentenceId++;
+            sentenceUsesNext = false;
+            List<Stmt> stmts = parseStatements();
+            if (sentenceUsesNext) {
+                current.add(new Sentence(sentenceId, stmts, k));
+            } else {
+                current.addAll(stmts);
+            }
             if (!acceptPeriod() && p == before) {
                 m.diag(k, "SYNTAX", "unexpected token '" + k.text() + "'");
                 next();
@@ -711,8 +835,10 @@ public final class Parser {
             case "GO":
                 return parseGoTo(v);
             case "NEXT":
-                accept("SENTENCE");
-                return unsupported(v, "NEXT SENTENCE is not supported");
+                if (!accept("SENTENCE")) {
+                    throw new ParseError(v, "SENTENCE expected after NEXT");
+                }
+                return nextSentence(v);
             default:
                 skipStatementTail();
                 return unsupported(v, v.text() + " is not supported yet");
@@ -889,13 +1015,19 @@ public final class Parser {
         return new If(c, then, otherwise, v);
     }
 
+    /** NEXT SENTENCE (RT-35): 지금 읽는 문장(마침표까지)을 Sentence 로 묶게 표시한다. */
+    private Stmt nextSentence(Token at) {
+        sentenceUsesNext = true;
+        return new NextSentence(sentenceId, at);
+    }
+
     private List<Stmt> parseIfBranch() {
         if (peek().is("NEXT") && peek(1).is("SENTENCE")) {
             Token k = next();
             next();
             m.countVerb("NEXT");
             List<Stmt> l = new ArrayList<>();
-            l.add(unsupported(k, "NEXT SENTENCE is not supported"));
+            l.add(nextSentence(k));
             return l;
         }
         return parseStatements();
@@ -1178,15 +1310,33 @@ public final class Parser {
                 using.add(parseOperand());
             }
         }
-        if (peek().is("ON") || peek().is("EXCEPTION") || peek().is("OVERFLOW") || peek().is("NOT")) {
+        if (accept("RETURNING") || accept("GIVING")) {
             skipStatementTail();
-            return unsupported(v, "CALL ON EXCEPTION is not supported");
+            return unsupported(v, "CALL RETURNING is not supported");
+        }
+        // [ON] EXCEPTION|OVERFLOW 문장... NOT [ON] EXCEPTION 문장... (RT-40)
+        List<Stmt> onException = null;
+        List<Stmt> notOnException = null;
+        while (true) {
+            int save = p;
+            boolean not = accept("NOT");
+            accept("ON");
+            if (accept("EXCEPTION") || accept("OVERFLOW")) {
+                if (not) {
+                    notOnException = parseStatements();
+                } else {
+                    onException = parseStatements();
+                }
+            } else {
+                p = save;
+                break;
+            }
         }
         accept("END-CALL");
         if (!(prog instanceof StrLit)) {
             return unsupported(v, "dynamic CALL is not supported");
         }
-        return new Call(prog, using, v);
+        return new Call(prog, using, onException, notOnException, v);
     }
 
     private Stmt parseInitialize(Token v) {
@@ -1199,6 +1349,14 @@ public final class Parser {
     }
 
     private Stmt parseSet(Token v) {
+        // SET ADDRESS OF / POINTER 항목 대입: z/OS 제어 블록(PSA·TCB·TIOT)처럼 주소를 직접 따라가는 코드.
+        // 메인프레임 밖에는 같은 메모리 구조가 없어 원본(GnuCOBOL)도 실행 중 SIGSEGV 로 끝난다 (CBSTM03A 266행)
+        if (peek().is("ADDRESS") || isPointerItem(peek())) {
+            skipStatementTail();
+            String reason = "SET ADDRESS OF / POINTER: z/OS storage address access is platform-dependent";
+            m.diag(v, Inventory.PLATFORM, reason);
+            return new Unsupported(Inventory.PLATFORM, reason, v); // 생성기 오류와 진단이 한 줄로 합쳐진다
+        }
         List<CondName> conds = new ArrayList<>();
         int save = p;
         while (peek().kind() == Token.Kind.WORD && isConditionName(peek())) {
@@ -1214,16 +1372,16 @@ public final class Parser {
     }
 
     private Stmt parseEvaluate(Token v) {
-        Object subject;
-        if (accept("TRUE")) {
-            subject = "TRUE";
-        } else {
-            subject = parseExpr();
-        }
-        if (peek().is("ALSO")) {
-            skipToEnd("END-EVALUATE");
-            return unsupported(v, "EVALUATE ALSO is not supported");
-        }
+        List<Object> subjects = new ArrayList<>();
+        do {
+            if (accept("TRUE")) {
+                subjects.add("TRUE");
+            } else if (accept("FALSE")) {
+                subjects.add("FALSE");
+            } else {
+                subjects.add(parseExpr());
+            }
+        } while (accept("ALSO"));
         List<When> whens = new ArrayList<>();
         List<Stmt> other = null;
         while (accept("WHEN")) {
@@ -1231,11 +1389,11 @@ public final class Parser {
                 other = parseStatements();
                 continue;
             }
-            List<Object> matches = new ArrayList<>();
-            matches.add(parseWhenMatch(subject));
+            List<List<Object>> matches = new ArrayList<>();
+            matches.add(parseWhenTuple(subjects));
             while (peek().is("WHEN") && !peek(1).is("OTHER")) {
                 next();
-                matches.add(parseWhenMatch(subject));
+                matches.add(parseWhenTuple(subjects));
             }
             whens.add(new When(matches, parseStatements()));
         }
@@ -1244,16 +1402,31 @@ public final class Parser {
                 && !(peek().kind() == Token.Kind.WORD && STOP_WORDS.contains(peek().text()))) {
             throw new ParseError(peek(), "expected END-EVALUATE or . but found " + peek().text());
         }
-        return new Evaluate(subject, whens, other, v);
+        return new Evaluate(subjects, whens, other, v);
+    }
+
+    /** WHEN 대안 하나: subject 마다 하나씩, ALSO 로 구분. */
+    private List<Object> parseWhenTuple(List<Object> subjects) {
+        List<Object> tuple = new ArrayList<>();
+        for (int k = 0; k < subjects.size(); k++) {
+            if (k > 0 && !accept("ALSO")) {
+                throw new ParseError(peek(), "ALSO expected: WHEN needs " + subjects.size() + " selection objects");
+            }
+            tuple.add(parseWhenMatch(subjects.get(k)));
+        }
+        return tuple;
     }
 
     private Object parseWhenMatch(Object subject) {
+        if (accept("ANY")) {
+            return "ANY";
+        }
         if (subject instanceof String) {
             lastSubject = null;
             return parseCondition();
         }
-        if (accept("ANY")) {
-            return "ANY";
+        if (accept("NOT")) {
+            return new NotMatch(parseWhenMatch(subject));
         }
         Expr lo = parseExpr();
         if (accept("THRU") || accept("THROUGH")) {
@@ -1284,6 +1457,11 @@ public final class Parser {
 
     private boolean isDataName(Token k) {
         return k.kind() == Token.Kind.WORD && byName.containsKey(k.text());
+    }
+
+    private boolean isPointerItem(Token k) {
+        List<DataItem> c = byName.get(k.text());
+        return c != null && !c.isEmpty() && c.stream().allMatch(d -> d.usage == DataItem.Usage.POINTER);
     }
 
     private boolean isConditionName(Token k) {
@@ -1413,9 +1591,7 @@ public final class Parser {
             }
             if (k.is("ALL")) {
                 next();
-                m.diag(k, "ALL-LITERAL", "ALL literal is not supported");
-                next();
-                return new Fig("SPACE");
+                return allLiteral(k);
             }
             if (k.is("LENGTH") && peek(1).is("OF")) {
                 next();

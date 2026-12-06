@@ -6,6 +6,9 @@
   // ---------- 도구 ----------
   App.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   App.n = (v) => (v == null ? '—' : Number(v).toLocaleString('ko-KR'));
+  // 서비스명과 로고(등호: 원본과 변환본이 같다). 파비콘 파일은 console/design/brand/make_icons.py 로 만든다
+  App.BRAND = 'Paritas';
+  App.brandMark = () => '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M8.5 12H14.7M17.3 12H23.5M8.5 20H23.5"/></svg>';
   App.icon = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   App.bytes = (b) => (b < 1024 ? `${App.n(b)} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`);
   App.time = (iso) => {

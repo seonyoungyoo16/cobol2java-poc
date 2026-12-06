@@ -130,7 +130,7 @@
       const intro = !r && !running && state !== 'error' && open && info.canRequest ? `
         <div class="ai-intro">
           <p>${what()}</p>
-          <p class="ai-note">${icon('send')}이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 Claude로 전송됩니다.</p>
+          <p class="ai-note">${icon('send')}<span>이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 Claude로 전송됩니다.</span></p>
         </div>` : '';
       const shown = running ? text : r ? r.text : '';
       return `<div class="ai-body" id="aiBody">${policyNote()}${top}${intro}${controls}${meta}
@@ -174,7 +174,7 @@
           <table class="t compact"><thead><tr><th>보낼 파일</th><th class="r">크기</th></tr></thead><tbody>
           ${pv.files.map((f) => `<tr><td class="mono">${esc(f.name)}</td><td class="r">${App.bytes(f.bytes)}</td></tr>`).join('')}
           <tr class="sum"><td>합계 ${pv.files.length}개</td><td class="r">${App.bytes(pv.bytes)}</td></tr></tbody></table>
-          <p class="sub">검증 데이터와 입력 파일은 보내지 않습니다. 전송 내용의 SHA-256 <span class="mono">${esc(String(pv.sha256).slice(0, 16))}…</span>와 요청자가 감사 기록에 남습니다.</p>`,
+          <p class="sub">검증 데이터 내용과 입력 파일은 보내지 않습니다. 검증 기록은 데이터셋 이름·입력 파일 크기·레코드 수·일치 여부만 보냅니다. 전송 내용의 SHA-256 <span class="mono">${esc(String(pv.sha256).slice(0, 16))}…</span>와 요청자가 감사 기록에 남습니다.</p>`,
         onSubmit: () => {
           if (pv.today >= pv.daily) return '오늘 전송 한도를 모두 썼습니다. 내일 다시 요청하거나 보안관리자에게 한도 조정을 요청하세요.';
           setTimeout(() => start(pv.sha256), 0);

@@ -74,11 +74,13 @@ public abstract class CobolProgram {
 
     /** 실행 단위의 첫 프로그램으로 실행한다. GOBACK·STOP RUN 모두 여기서 끝난다. */
     public final void call(Area... args) {
+        Cob.resetReturnCode();
         try {
             invoke(args);
         } catch (Goback g) {
             // STOP RUN
         } finally {
+            Cob.closeOpenFiles(); // 실행 단위 끝: 닫지 않은 파일은 자동으로 닫는다 (GnuCOBOL·z/OS LE 와 같음)
             Cob.out.flush();
         }
     }
@@ -96,7 +98,7 @@ public abstract class CobolProgram {
     }
 
     /**
-     * CALL '프로그램' USING 항목... (BY REFERENCE). 넘기는 항목은 01 레벨이어야 한다.
+     * CALL '프로그램' USING 항목... (BY REFERENCE). 하위 항목은 복사해 넘기고 되돌려 쓴다 (RT-40).
      * 피호출 프로그램은 실행 단위에서 한 번만 만들어 WORKING-STORAGE 와 열린 파일이 호출 사이에 유지된다.
      */
     protected final void callProgram(String program, Field... args) {
@@ -104,16 +106,59 @@ public abstract class CobolProgram {
             Cob.call(program, args);
             return;
         }
-        CobolProgram sub = Cob.subprogram(program, getClass());
+        invokeWith(Cob.subprogram(program, getClass()), program, args);
+    }
+
+    /** CALL ... ON EXCEPTION: 피호출 프로그램이 없으면 부르지 않고 false (RT-40). */
+    protected final boolean callProgramIfAvailable(String program, Field... args) {
+        if (program.equals("CEE3ABD")) {
+            callProgram(program, args);
+            return true;
+        }
+        CobolProgram sub = Cob.findSubprogram(program, getClass());
+        if (sub == null) {
+            return false;
+        }
+        invokeWith(sub, program, args);
+        return true;
+    }
+
+    /**
+     * 01 레벨 항목은 그 Area 를 그대로 넘긴다. 하위 항목은 같은 길이의 Area 에 복사해 넘기고 돌아온 뒤 되돌려 쓴다
+     * (BY REFERENCE 와 같은 결과. 같은 저장 영역을 겹쳐 넘기면 결과가 달라질 수 있어 거부한다: RT-40).
+     */
+    private static void invokeWith(CobolProgram sub, String program, Field[] args) {
         Area[] areas = new Area[args.length];
+        boolean[] copied = new boolean[args.length];
         for (int i = 0; i < args.length; i++) {
             Field f = args[i];
-            if (f.offset() != 0 || f.length() != f.area().size()) {
-                throw new CobolRuntimeException("CALL '" + program + "' USING " + f.cobolName + ": only 01-level items can be passed");
+            for (int j = 0; j < i; j++) {
+                Field g = args[j];
+                boolean overlap = g.area() == f.area() && g.offset() < f.offset() + f.length() && f.offset() < g.offset() + g.length();
+                boolean whole = (f.offset() == 0 && f.length() == f.area().size()) && (g.offset() == 0 && g.length() == g.area().size());
+                if (overlap && !whole) {
+                    throw new CobolRuntimeException("CALL '" + program + "' USING " + g.cobolName + " and " + f.cobolName
+                            + ": overlapping arguments are not supported");
+                }
             }
-            areas[i] = f.area();
+            if (f.offset() == 0 && f.length() == f.area().size()) {
+                areas[i] = f.area();
+            } else {
+                Area a = new Area(f.length());
+                System.arraycopy(f.area().bytes, f.offset(), a.bytes, 0, f.length());
+                areas[i] = a;
+                copied[i] = true;
+            }
         }
-        sub.invoke(areas);
+        try {
+            sub.invoke(areas);
+        } finally {
+            for (int i = 0; i < args.length; i++) {
+                if (copied[i]) {
+                    System.arraycopy(areas[i].bytes, 0, args[i].area().bytes, args[i].offset(), args[i].length());
+                }
+            }
+        }
     }
 
     /** LINKAGE 영역을 만들고, parm이 있으면 첫 영역에 [2바이트 길이 + 텍스트]로 채운다. */
@@ -143,9 +188,10 @@ public abstract class CobolProgram {
             }
         }
         Area[] areas = program.parmAreas(parm);
-        int rc = 0;
+        int rc;
         try {
             program.call(areas);
+            rc = Cob.returnCode(); // GOBACK·STOP RUN: RETURN-CODE 가 종료 코드 (RT-32)
         } catch (Abend a) {
             Cob.out.flush();
             System.err.println(a.getMessage());

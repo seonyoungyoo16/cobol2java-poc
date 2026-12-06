@@ -148,14 +148,103 @@ class SubprogramTest {
     }
 
     @Test
-    void callingAnUnknownProgramOrPassingANon01ItemFails() throws Exception {
+    void callingAnUnknownProgramWithoutOnExceptionFails() throws Exception {
         CobolProgram unknown = load(main("    CALL 'NOSUCH' USING WS-AREA."));
         CobolRuntimeException e = assertThrows(CobolRuntimeException.class, () -> run(unknown));
         assertTrue(e.getMessage().contains("NOSUCH"), e.getMessage());
+    }
 
+    /**
+     * RT-40: ON EXCEPTION 은 피호출 프로그램을 찾지 못했을 때, NOT ON EXCEPTION 은 부른 뒤에 실행한다 (IBM 규칙).
+     * GnuCOBOL 3.1.2 는 NOT ON EXCEPTION 을 실패 쪽에서 실행하고 성공 쪽에서 빠뜨려 이 부분은 원본과 비교하지 않는다.
+     */
+    @Test
+    void onExceptionRunsOnlyWhenTheProgramIsMissing() throws Exception {
+        String[] call = {"    CALL 'NOSUCH' USING WS-AREA", "        ON EXCEPTION DISPLAY 'MISSING'",
+                "        NOT ON EXCEPTION DISPLAY 'CALLED ' WS-OUT", "    END-CALL."};
+        assertEquals("MISSING\nMAIN END\n", run(load(main(call))));
         Cob.register("SUBP", load(SUB));
-        CobolProgram sub05 = load(main("    CALL 'SUBP' USING WS-OP."));
-        e = assertThrows(CobolRuntimeException.class, () -> run(sub05));
-        assertTrue(e.getMessage().contains("01-level"), e.getMessage());
+        bos.reset();
+        call[0] = "    CALL 'SUBP' USING WS-AREA";
+        String[] withOp = new String[call.length + 1];
+        withOp[0] = "    MOVE 'X' TO WS-OP.";
+        System.arraycopy(call, 0, withOp, 1, call.length);
+        assertEquals("CALLED 01\nMAIN END\n", run(load(main(withOp))));
+    }
+
+    private static final String SUB2 = fixed(
+            "IDENTIFICATION DIVISION.", "PROGRAM-ID. SUB2.", "DATA DIVISION.",
+            "LINKAGE SECTION.", "01  LK-N PIC 9(02).", "01  LK-C PIC X(01).",
+            "PROCEDURE DIVISION USING LK-N LK-C.",
+            "    DISPLAY 'IN ' LK-N LK-C.",
+            "    ADD 5 TO LK-N.",
+            "    MOVE 'Z' TO LK-C.",
+            "    GOBACK.");
+
+    /** RT-40: 하위 항목은 같은 길이로 복사해 넘기고 돌아온 뒤 되돌려 쓴다 (BY REFERENCE 와 같은 결과). 겹치는 인수는 거부. */
+    @Test
+    void subordinateItemsArePassedByReference() throws Exception {
+        Cob.register("SUB2", load(SUB2));
+        String out = run(load(main(
+                "    MOVE 'A' TO WS-OP. MOVE 7 TO WS-OUT.",
+                "    CALL 'SUB2' USING WS-OUT WS-OP.",
+                "    DISPLAY 'OUT ' WS-AREA.")));
+        assertEquals("IN 07A\nOUT Z12\nMAIN END\n", out);
+        CobolProgram overlap = load(main("    CALL 'SUB2' USING WS-AREA WS-OP."));
+        CobolRuntimeException e = assertThrows(CobolRuntimeException.class, () -> run(overlap));
+        assertTrue(e.getMessage().contains("overlapping"), e.getMessage());
+    }
+
+    /** RT-41: 01 EXTERNAL 은 실행 단위에서 하나이고, 처음 만든 프로그램만 초기화한다. */
+    @Test
+    void externalItemsAreSharedAndInitializedOnce() throws Exception {
+        String sub = fixed(
+                "IDENTIFICATION DIVISION.", "PROGRAM-ID. SUBE.", "DATA DIVISION.", "WORKING-STORAGE SECTION.",
+                "01  SHARED PIC X(05) EXTERNAL.", "01  CNT PIC 9(03) EXTERNAL.", "01  OWN PIC X(05) VALUE 'OWN'.",
+                "PROCEDURE DIVISION.",
+                "    DISPLAY 'SUB ' SHARED ' ' CNT ' ' OWN.",
+                "    ADD 1 TO CNT.",
+                "    MOVE 'BYE' TO SHARED.",
+                "    GOBACK.");
+        Cob.register("SUBE", load(sub));
+        String out = run(load(fixed(
+                "IDENTIFICATION DIVISION.", "PROGRAM-ID. MAINE.", "DATA DIVISION.", "WORKING-STORAGE SECTION.",
+                "01  SHARED PIC X(05) EXTERNAL.", "01  CNT PIC 9(03) EXTERNAL.", "01  OWN PIC X(05).",
+                "PROCEDURE DIVISION.",
+                "    MOVE 'HELLO' TO SHARED. ADD 1 TO CNT.",
+                "    CALL 'SUBE'.",
+                "    DISPLAY 'MAIN ' SHARED ' ' CNT '[' OWN ']'.",
+                "    STOP RUN.")));
+        assertEquals("SUB HELLO 001 OWN  \nMAIN BYE   002[     ]\n", out);
+    }
+
+    private static String[] fileProgram(String id, String status, String... body) {
+        String[] head = {"IDENTIFICATION DIVISION.", "PROGRAM-ID. " + id + ".",
+                "ENVIRONMENT DIVISION.", "INPUT-OUTPUT SECTION.", "FILE-CONTROL.",
+                "    SELECT EXTF ASSIGN TO EXTF", "        ORGANIZATION LINE SEQUENTIAL", "        FILE STATUS " + status + ".",
+                "DATA DIVISION.", "FILE SECTION.", "FD  EXTF EXTERNAL.", "01  EXT-REC PIC X(10).",
+                "WORKING-STORAGE SECTION.", "01  " + status + " PIC XX.", "PROCEDURE DIVISION."};
+        String[] all = new String[head.length + body.length];
+        System.arraycopy(head, 0, all, 0, head.length);
+        System.arraycopy(body, 0, all, head.length, body.length);
+        return all;
+    }
+
+    /** RT-41: FD EXTERNAL 은 파일 연결을 나눠 쓴다. 호출자가 연 파일에 피호출 프로그램이 쓰고, 상태는 각자의 FILE STATUS 로 받는다. */
+    @Test
+    void externalFileIsOpenedByOneProgramAndWrittenByAnother() throws Exception {
+        Path f = dir.resolve("ext.txt");
+        System.setProperty("dd.EXTF", f.toString());
+        try {
+            Cob.register("SUBW", load(fixed(fileProgram("SUBW", "SUB-FS",
+                    "    MOVE 'FROM SUB' TO EXT-REC. WRITE EXT-REC.", "    DISPLAY 'SUB ' SUB-FS.", "    GOBACK."))));
+            String out = run(load(fixed(fileProgram("MAINW", "MAIN-FS",
+                    "    OPEN OUTPUT EXTF.", "    MOVE 'FROM MAIN' TO EXT-REC. WRITE EXT-REC.",
+                    "    CALL 'SUBW'.", "    CLOSE EXTF.", "    DISPLAY 'MAIN ' MAIN-FS.", "    STOP RUN."))));
+            assertEquals("SUB 00\nMAIN 00\n", out);
+            assertEquals("FROM MAIN\nFROM SUB\n", Files.readString(f).replace("\r", ""));
+        } finally {
+            System.clearProperty("dd.EXTF");
+        }
     }
 }

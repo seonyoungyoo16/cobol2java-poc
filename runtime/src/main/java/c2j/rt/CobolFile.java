@@ -9,7 +9,7 @@ public abstract class CobolFile {
     protected final String name;
     protected final String assign;
     protected final Area record;
-    protected final Field statusField;
+    protected Field statusField;
     protected Mode mode;
     protected String status = "00";
 
@@ -18,6 +18,7 @@ public abstract class CobolFile {
         this.assign = assign;
         this.record = record;
         this.statusField = statusField;
+        Cob.registerFile(this);
     }
 
     /** ASSIGN 이름을 실제 경로로: 환경변수 DD_이름 → 시스템 속성 dd.이름 → 환경변수 이름 → 이름 그대로 (GnuCOBOL 규칙과 같음). */
@@ -30,6 +31,11 @@ public abstract class CobolFile {
             p = System.getenv(assign);
         }
         return Path.of(p == null ? assign : p);
+    }
+
+    /** EXTERNAL 파일: I/O 문장을 실행하는 프로그램의 FILE STATUS 항목으로 상태를 돌려준다 (RT-41). */
+    protected final void useStatus(Field f) {
+        statusField = f;
     }
 
     protected void setStatus(String s) {

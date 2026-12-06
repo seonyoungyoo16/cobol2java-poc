@@ -68,6 +68,61 @@ class FileTest {
         System.clearProperty("dd.IDX");
     }
 
+    /** RECORD VARYING: 레코드마다 [길이 2바이트 빅엔디언 + 00 00] 머리와 그 길이만큼의 데이터 (GnuCOBOL 형식). */
+    @Test
+    void variableLengthWriteUsesLengthHeaderAndRejectsOutOfRange() throws IOException {
+        Path data = dir.resolve("v.dat");
+        System.setProperty("dd.VAR", data.toString());
+        Area rec = new Area(8);
+        AlphaField status = new AlphaField("ST", new Area(2), 0, 2);
+        AlphaField all = new AlphaField("R", rec, 0, 8);
+        ZonedField len = new ZonedField("L", new Area(4), 0, 4, 0, false);
+        SequentialFile f = new SequentialFile("F", "VAR", rec, status, 8).varying(2, 8, len);
+        f.open(CobolFile.Mode.OUTPUT);
+        all.setRaw("ABCDEFGH");
+        Cob.move(java.math.BigDecimal.valueOf(3), len);
+        f.write();
+        assertEquals("00", status.raw());
+        Cob.move(java.math.BigDecimal.valueOf(8), len);
+        f.write();
+        Cob.move(java.math.BigDecimal.valueOf(9), len);
+        f.write();
+        assertEquals("44", status.raw(), "length above the VARYING maximum");
+        Cob.move(java.math.BigDecimal.valueOf(1), len);
+        f.write();
+        assertEquals("44", status.raw(), "length below the VARYING minimum");
+        f.close();
+        byte[] expected = {0, 3, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', 0, 8, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', (byte) 'D', (byte) 'E', (byte) 'F', (byte) 'G', (byte) 'H'};
+        assertArrayEquals(expected, Files.readAllBytes(data));
+
+        f.open(CobolFile.Mode.INPUT);
+        assertThrows(CobolRuntimeException.class, f::read, "READ of a varying file is not converted yet");
+        f.close();
+        System.clearProperty("dd.VAR");
+    }
+
+    /** 원본처럼 프로그램이 CLOSE 하지 않고 끝나도 런 유닛 종료 때 열린 파일을 닫아 내용을 남긴다. */
+    @Test
+    void openFilesAreClosedAtRunUnitEnd() throws IOException {
+        Path data = dir.resolve("o.dat");
+        System.setProperty("dd.OPENF", data.toString());
+        Area rec = new Area(3);
+        AlphaField status = new AlphaField("ST", new Area(2), 0, 2);
+        SequentialFile f = new SequentialFile("F", "OPENF", rec, status, 3);
+        CobolProgram p = new CobolProgram() {
+            @Override
+            protected void procedureDivision() {
+                f.open(CobolFile.Mode.OUTPUT);
+                new AlphaField("R", rec, 0, 3).setRaw("XYZ");
+                f.write();
+            }
+        };
+        p.call(p.parmAreas(null));
+        assertFalse(f.isOpen());
+        assertEquals("XYZ", Files.readString(data, StandardCharsets.ISO_8859_1));
+        System.clearProperty("dd.OPENF");
+    }
+
     @Test
     void missingInputFileGivesStatus35() {
         System.setProperty("dd.NOFILE", dir.resolve("none").toString());

@@ -104,7 +104,7 @@ class AssistantTest {
         });
         fake.start();
         client = new ClaudeClient("http://127.0.0.1:" + fake.getAddress().getPort(), KEY, HttpClient.newHttpClient());
-        List<Path> src = List.of(CD.resolve("cbl/CBACT01C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
+        List<Path> src = List.of(CD.resolve("cbl/CBEXPORT.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
         ws = new Workspace("CardDemo 배치", src, List.of(CD.resolve("cpy")), tmp.resolve("runs"));
         // 보안관리자가 게이트웨이를 허용해 둔 상태(가짜 엔드포인트를 게이트웨이로 쓴다)
         gov = GovKit.gov(tmp.resolve("gov"), java.time.Clock.systemUTC(), "{\"mode\":\"gateway\",\"url\":\"http://127.0.0.1:"
@@ -205,12 +205,12 @@ class AssistantTest {
         assertTrue(p.contains("<copybook file=\"CVTRA06Y.cpy\">"), p.substring(0, 200));
         assertTrue(p.contains("## 동작이 달라질 수 있는 지점"));
 
-        Workspace.Source blocked = ws.source("CBACT01C");
+        Workspace.Source blocked = ws.source("CBEXPORT");
         assertNull(blocked.java());
         assertEquals("blockers", Assistant.task(blocked));
         String bp = Assistant.prompt(blocked);
         assertTrue(bp.contains("<blockers>"));
-        assertTrue(bp.contains("CBACT01C.cbl:255"));
+        assertTrue(bp.contains("CBEXPORT.cbl:175"));
         assertFalse(bp.contains("<java"));
     }
 
@@ -269,15 +269,15 @@ class AssistantTest {
     @SuppressWarnings("unchecked")
     void refusalAndApiErrorsArriveAsStreamErrorsAndAreNotSaved() throws Exception {
         stopReason = "refusal";
-        HttpResponse<String> r = send("CBACT01C", "claude-opus-5-5");
+        HttpResponse<String> r = send("CBEXPORT", "claude-opus-5-5");
         Map<String, Object> last = (Map<String, Object>) Json.parse(r.body().lines().reduce((a, b) -> b).orElseThrow());
         assertEquals("error", last.get("type"));
         assertTrue(String.valueOf(last.get("message")).contains("답하지 않았습니다"));
-        assertFalse(Files.exists(tmp.resolve("assist/CBACT01C/blockers.json")));
+        assertFalse(Files.exists(tmp.resolve("assist/CBEXPORT/blockers.json")));
 
         stopReason = "end_turn";
         plan.add(401);
-        r = send("CBACT01C", "claude-opus-5-5");
+        r = send("CBEXPORT", "claude-opus-5-5");
         last = (Map<String, Object>) Json.parse(r.body().lines().reduce((a, b) -> b).orElseThrow());
         assertEquals("error", last.get("type"));
         assertTrue(String.valueOf(last.get("message")).contains("API 키"));
@@ -341,6 +341,79 @@ class AssistantTest {
             assertEquals(503, u.post("/api/assist/CBTRN01C", Map.of("model", "claude-opus-5-5", "sha256", "x")).statusCode());
         } finally {
             off.stop();
+        }
+        assertEquals(0, calls.get());
+    }
+
+    /** 연결 단계 실패는 원인별로 다른 문구를 보여 주고, 본문을 보내기 전 실패인지 구분한다. */
+    @Test
+    void connectFailuresAreClassifiedByCause() {
+        java.net.ConnectException unresolved = new java.net.ConnectException();
+        unresolved.initCause(new java.nio.channels.UnresolvedAddressException());
+        Assistant.Failure f = Assistant.failure(new java.net.ConnectException() {{ initCause(unresolved); }}, "llm-gw.corp.internal");
+        assertEquals("unknown_host", f.reason());
+        assertFalse(f.transmitted());
+        assertTrue(f.message().contains("llm-gw.corp.internal") && f.message().contains("찾을 수 없습니다"), f.message());
+
+        java.net.ConnectException refused = new java.net.ConnectException();
+        refused.initCause(new java.nio.channels.ClosedChannelException());
+        f = Assistant.failure(refused, "127.0.0.1");
+        assertEquals("connection_refused", f.reason());
+        assertFalse(f.transmitted());
+        assertTrue(f.message().contains("켜져 있는지"), f.message());
+
+        f = Assistant.failure(new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), "gw");
+        assertEquals("connect_timeout", f.reason());
+        assertFalse(f.transmitted());
+
+        f = Assistant.failure(new java.net.http.HttpTimeoutException("request timed out"), "gw");
+        assertEquals("timeout", f.reason());
+        assertTrue(f.transmitted());
+
+        f = Assistant.failure(new java.io.IOException("stream reset"), "gw");
+        assertEquals("connection_lost", f.reason());
+        assertTrue(f.transmitted());
+    }
+
+    /**
+     * 게이트웨이가 꺼져 있으면: 화면 스트림에 원인과 주소를 보여 주고, 감사 기록에 AI_FAILED(외부 전송 없음)를 남기며
+     * 하루 전송 한도에서는 빠진다.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void gatewayThatIsDownIsExplainedAuditedAndNotCounted() throws Exception {
+        int closed;
+        try (java.net.ServerSocket ss = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closed = ss.getLocalPort();
+        }
+        Governance g3 = GovKit.gov(tmp.resolve("gov-down"), java.time.Clock.systemUTC(), "{\"mode\":\"gateway\",\"url\":\"http://127.0.0.1:"
+                + closed + "/anthropic\",\"models\":[\"claude-sonnet-5-5\"],\"daily\":5}");
+        Server down = GovKit.server(ws, new Assistant(ws, client, tmp.resolve("assist-down")), g3);
+        try {
+            GovKit.User u = GovKit.login(down.port(), "dy.kim");
+            String sha = (String) u.json("/api/assist/CBTRN01C/preview").get("sha256");
+            HttpResponse<String> r = u.post("/api/assist/CBTRN01C", Map.of("model", "claude-sonnet-5-5", "sha256", sha));
+            assertEquals(200, r.statusCode());
+            String last = r.body().strip().lines().reduce((a, b) -> b).orElseThrow();
+            Map<String, Object> ev = (Map<String, Object>) Json.parse(last);
+            assertEquals("error", ev.get("type"));
+            assertEquals("connection_refused", ev.get("reason"));
+            assertTrue(String.valueOf(ev.get("message")).contains("127.0.0.1"), String.valueOf(ev.get("message")));
+
+            List<String> actions = g3.audit.all().stream().map(x -> (String) x.get("action")).filter(x -> x.startsWith("AI_")).toList();
+            assertEquals(List.of("AI_SENT", "AI_FAILED"), actions);
+            Map<String, Object> fail = g3.audit.all().get(g3.audit.size() - 1);
+            assertEquals("fail", fail.get("result"));
+            Map<String, Object> d = (Map<String, Object>) fail.get("detail");
+            assertEquals(Boolean.FALSE, d.get("transmitted"));
+            assertEquals("connection_refused", d.get("reason"));
+            assertEquals(sha, d.get("sha256"));
+            assertEquals(0L, ((Number) g3.policy().get("today")).longValue(), "nothing left this PC, so the daily limit is untouched");
+            GovKit.User sec = GovKit.login(down.port(), "mh.jung");
+            List<Map<String, Object>> log = (List<Map<String, Object>>) sec.json("/api/admin/ai-policy").get("log");
+            assertEquals("AI_FAILED", log.get(0).get("action"), "the security admin sees the failure first");
+        } finally {
+            down.stop();
         }
         assertEquals(0, calls.get());
     }

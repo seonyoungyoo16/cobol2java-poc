@@ -39,7 +39,7 @@ class ConsoleServerTest {
     static void start() throws Exception {
         makeRun("CBACT02C", "carddemo", "START\nLINE A\nEND\n", "START\nLINE A\nEND\n");
         makeRun("CBTRN01C", "edge", "START\nCOULD NOT\nEND\n", "START\nCOULD N0T\n");
-        List<Path> src = List.of(CD.resolve("cbl/CBACT01C.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
+        List<Path> src = List.of(CD.resolve("cbl/CBEXPORT.cbl"), CD.resolve("cbl/CBACT02C.cbl"), CD.resolve("cbl/CBTRN01C.cbl"));
         makeRun("CBACT02C", "call", "OPEN" + NL, "OPEN" + NL);
         // CALL 드라이버로 검증한 실행: 드라이버와 대상 프로그램의 Java 가 함께 남는다
         Path call = runs.resolve("CBACT02C/call");
@@ -96,9 +96,12 @@ class ConsoleServerTest {
             Map<String, Object> m = (Map<String, Object>) p;
             status.put((String) m.get("id"), (String) m.get("status"));
         }
-        assertEquals(Map.of("CBACT01C", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
+        assertEquals(Map.of("CBEXPORT", "blocked", "CBACT02C", "verified", "CBTRN01C", "mismatch"), status);
         Map<String, Object> top = (Map<String, Object>) ((List<Object>) o.get("features")).get(0);
-        assertEquals("표(OCCURS) 참조", top.get("summary"));
+        assertEquals("ACCEPT 문", top.get("summary"));
+        Map<String, Object> export = (Map<String, Object>) ((List<Object>) o.get("programs")).stream()
+                .filter(x -> "CBEXPORT".equals(((Map<String, Object>) x).get("id"))).findFirst().orElseThrow();
+        assertEquals("DEFECT", export.get("blockerType"), "blocker type (F-07)");
     }
 
     @Test
@@ -124,13 +127,28 @@ class ConsoleServerTest {
     @Test
     @SuppressWarnings("unchecked")
     void blockedProgramReturnsBlockersInsteadOfJava() throws Exception {
-        Map<String, Object> p = json("/api/programs/CBACT01C");
+        Map<String, Object> p = json("/api/programs/CBEXPORT");
         assertNull(p.get("java"));
         List<Object> b = (List<Object>) p.get("blockers");
-        assertEquals(6, b.size());
+        assertEquals(3, b.size());
         Map<String, Object> first = (Map<String, Object>) b.get(0);
-        assertEquals(255L, first.get("line"));
+        assertEquals(175L, first.get("line"));
         assertEquals(Boolean.TRUE, first.get("inSource"));
+        assertEquals("UNSUPPORTED", first.get("type"));
+        Map<String, Object> defect = (Map<String, Object>) b.get(2);
+        assertEquals(65L, defect.get("line"));
+        assertEquals("DEFECT", defect.get("type"));
+        assertEquals("레코드 밖 RECORD KEY (원본 결함)", defect.get("summary"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void blockerInsideACopybookIsMarkedOutsideTheSource() throws Exception {
+        Workspace online = new Workspace("CardDemo 온라인", List.of(CD.resolve("cbl/COACTVWC.cbl")), List.of(CD.resolve("cpy")),
+                runs.resolve("none"));
+        List<Map<String, Object>> b = (List<Map<String, Object>>) online.program("COACTVWC").get("blockers");
+        Map<String, Object> inCopy = b.stream().filter(x -> "CSSTRPFY.cpy".equals(x.get("file"))).findFirst().orElseThrow();
+        assertEquals(Boolean.FALSE, inCopy.get("inSource"), "blocker is in copybook CSSTRPFY");
     }
 
     @Test
@@ -180,9 +198,21 @@ class ConsoleServerTest {
         HttpResponse<String> index = get("/");
         assertEquals(200, index.statusCode());
         assertTrue(index.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
-        assertTrue(index.body().contains("레거시 전환 콘솔"));
+        assertTrue(index.body().contains("<title>Paritas</title>"));
         for (String f : List.of("/core.js", "/inventory.js", "/code.js", "/runs.js", "/ai.js", "/app.css", "/gov.js", "/approvals.js", "/admin.js", "/gov.css")) {
             assertEquals(200, get(f).statusCode(), f);
         }
+        // 파비콘이 없으면 브라우저 콘솔에 404 가 남는다: index.html 이 가리키는 아이콘 파일이 모두 맞는 형식으로 나와야 한다
+        for (String[] f : List.of(new String[]{"/favicon.ico", "image/x-icon"}, new String[]{"/favicon.svg", "image/svg+xml"},
+                new String[]{"/apple-touch-icon.png", "image/png"})) {
+            assertTrue(index.body().contains("href=\"" + f[0] + "\""), f[0] + " linked from index.html");
+            HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + f[0])).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, r.statusCode(), f[0]);
+            assertEquals(f[1], r.headers().firstValue("Content-Type").orElse(""), f[0]);
+            assertTrue(r.body().length > 100, f[0]);
+        }
+        byte[] ico = Files.readAllBytes(Path.of("console/web/favicon.ico"));
+        assertEquals(3, (ico[4] & 0xff) | (ico[5] & 0xff) << 8, "favicon.ico holds 16, 32 and 48 px images");
     }
 }

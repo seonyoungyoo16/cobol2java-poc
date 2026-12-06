@@ -37,4 +37,10 @@ public final class LineSequentialFile extends SequentialFile {
         os.write(rec, 0, end);
         os.write('\n');
     }
+
+    /** EXTERNAL 파일: 이 I/O 문장의 FILE STATUS 항목 (RT-41). */
+    public LineSequentialFile statusTo(Field f) {
+        useStatus(f);
+        return this;
+    }
 }

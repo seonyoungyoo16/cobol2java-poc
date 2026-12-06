@@ -3,11 +3,72 @@ package c2j.rt;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
-/** USAGE BINARY / COMP / COMP-4. 빅엔디언, PIC 자릿수로 잘림 (GnuCOBOL 기본 binary-truncate). */
+/**
+ * USAGE BINARY / COMP / COMP-4. 빅엔디언. TRUNC=STD 면 PIC 자릿수로, TRUNC=BIN 이면 2·4·8바이트 경계로만 잘린다
+ * (docs/spec/compile-options.md, GnuCOBOL -fnotrunc 와 비교).
+ */
 public final class BinaryField extends NumericField {
 
     public BinaryField(String cobolName, Area area, int off, int digits, int scale, boolean signed) {
         super(cobolName, area, off, byteSize(digits), digits, scale, signed);
+    }
+
+    /** 크기를 정해 만든다 (BINSIZE=1-2-4-8 이면 1~2자리가 1바이트). */
+    public BinaryField(String cobolName, Area area, int off, int len, int digits, int scale, boolean signed) {
+        super(cobolName, area, off, len, digits, scale, signed);
+    }
+
+    /** BINSIZE=1-2-4-8 (GnuCOBOL 기본) 의 크기. */
+    public static int byteSizeGnu(int digits) {
+        return digits <= 2 ? 1 : byteSize(digits);
+    }
+
+    private static boolean truncBin() {
+        return CobOptions.current().trunc == CobOptions.Trunc.BIN;
+    }
+
+    /** TRUNC=BIN: 바이트 용량을 넘는 상위 비트만 버린다. 부호 없는 필드는 절댓값. */
+    private void setBin(BigDecimal v) {
+        BigInteger u = v.setScale(scale, java.math.RoundingMode.DOWN).unscaledValue();
+        if (!signed) {
+            u = u.abs();
+        }
+        long x = u.longValue(); // 하위 64비트, 아래에서 len 바이트만 쓴다
+        for (int i = len - 1; i >= 0; i--) {
+            area.bytes[off + i] = (byte) (x & 0xFF);
+            x >>= 8;
+        }
+    }
+
+    @Override
+    public void set(BigDecimal v) {
+        if (truncBin()) {
+            setBin(v);
+            return;
+        }
+        super.set(v);
+    }
+
+    @Override
+    public void setByMove(BigDecimal v, boolean negative) {
+        if (truncBin()) {
+            setBin(negative && v.signum() > 0 ? v.negate() : v);
+            return;
+        }
+        super.setByMove(v, negative);
+    }
+
+    @Override
+    protected int displayDigits() {
+        if (!truncBin()) {
+            return digits;
+        }
+        return switch (len) {
+            case 1 -> 3;
+            case 2 -> 5;
+            case 4 -> 10;
+            default -> 20;
+        };
     }
 
     public static int byteSize(int digits) {

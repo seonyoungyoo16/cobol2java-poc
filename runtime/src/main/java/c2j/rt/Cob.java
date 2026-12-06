@@ -38,13 +38,22 @@ public final class Cob {
     }
 
     private static void moveOne(Field src, Field dst) {
+        if (dst instanceof EditedField ed && src instanceof NumericField ns && !src.isGroup()) {
+            ed.edit(ns.get(), ns.negativeForMove()); // RT-37 편집
+            return;
+        }
         if (src.isGroup() || dst.isGroup()) {
+            dst.setRawBytes(src.rawBytes());
+        } else if (src instanceof ZonedField zs && dst instanceof ZonedField zd && zs.digits == zd.digits && zs.scale == zd.scale
+                && zs.signed == zd.signed) {
+            // RT-42: 자릿수·소수 자릿수·부호가 같은 DISPLAY 숫자끼리는 GnuCOBOL 이 바이트를 그대로 복사한다
+            // (부호 없는 형태로 저장된 부호 필드도 그대로, 원본도 정규화하지 않음: harness/probes/batch/MOVESAME)
             dst.setRawBytes(src.rawBytes());
         } else if (dst instanceof NumericField nd) {
             if (src instanceof ZonedField zs && dst instanceof ZonedField zd && invalidInteger(zs) && zd.scale == 0) {
                 zd.moveInvalidFrom(zs);
             } else if (src instanceof NumericField ns) {
-                nd.set(ns.get());
+                nd.setByMove(ns.get(), ns.negativeForMove()); // RT-33: 음수 0 부호 유지
             } else {
                 nd.set(alphaAsInteger(src.raw()));
             }
@@ -74,8 +83,10 @@ public final class Cob {
 
     public static void move(BigDecimal literal, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof NumericField nd) {
-                nd.set(literal);
+            if (dst instanceof EditedField ed) {
+                ed.edit(literal, literal.signum() < 0);
+            } else if (dst instanceof NumericField nd) {
+                nd.setByMove(literal, literal.signum() < 0); // RT-33: MOVE -0.004 → -0.00
             } else {
                 dst.setRaw(literal.abs().toPlainString().replace(".", ""));
             }
@@ -86,8 +97,21 @@ public final class Cob {
         for (Field dst : targets) {
             if (f == Figurative.ZERO && dst instanceof NumericField nd) {
                 nd.set(BigDecimal.ZERO);
+            } else if (f == Figurative.ZERO && dst instanceof EditedField ed) {
+                ed.edit(BigDecimal.ZERO, false);
             } else {
                 dst.fill(f.fill);
+            }
+        }
+    }
+
+    /** MOVE ALL '문자열' (RT-34): 받는 항목 길이만큼 반복. 숫자 항목은 자릿수만큼 반복한 문자열을 정수로 옮긴다. */
+    public static void move(AllLiteral a, Field... targets) {
+        for (Field dst : targets) {
+            if (dst instanceof NumericField nd && !dst.isGroup()) {
+                nd.set(alphaAsInteger(a.repeatTo(nd.digits)));
+            } else {
+                dst.setRawBytes(a.repeatTo(dst.length()).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
             }
         }
     }
@@ -98,6 +122,32 @@ public final class Cob {
             sb.append(c >= '0' && c <= '9' ? c : (char) ('0' + (c & 0x0F) % 10));
         }
         return sb.length() == 0 ? BigDecimal.ZERO : new BigDecimal(sb.toString());
+    }
+
+    // ---------------------------------------------------------------- 표 (OCCURS)
+
+    /**
+     * 첨자 하나를 검사하고 0부터 세는 위치로 바꾼다 (docs/spec/occurs.md "원본과 다르게 동작하는 부분" 2).
+     * 원본(NOSSRANGE)은 표 밖을 그대로 읽고 쓰지만, 변환본은 1 ≤ 첨자 ≤ 횟수 를 첨자마다 검사해 멈춘다.
+     */
+    public static int sub(int subscript, int occurs, String item) {
+        if (subscript < 1 || subscript > occurs) {
+            throw new CobolRuntimeException("subscript out of range: " + item + " subscript " + subscript
+                    + " (allowed 1.." + occurs + ")");
+        }
+        return subscript - 1;
+    }
+
+    /**
+     * SSRANGE=NO (원본 NOSSRANGE): 첨자를 검사하지 않고 주소대로 쓴다. 원소가 01 영역 밖으로 나가면 원본은 다른 저장 영역을
+     * 읽고 쓰지만 변환본은 재현할 수 없으므로 멈춘다.
+     */
+    public static int within(int offset, int length, Area area, String item) {
+        if (offset < 0 || offset + length > area.size()) {
+            throw new CobolRuntimeException("subscript outside the record: " + item + " at offset " + offset
+                    + " (record length " + area.size() + ")");
+        }
+        return offset;
     }
 
     // ---------------------------------------------------------------- 산술
@@ -140,6 +190,74 @@ public final class Cob {
         compute(target, target.get().subtract(value), rounded);
     }
 
+    /**
+     * FUNCTION MOD(a, b) (RT-36): a - b × FUNCTION INTEGER(a / b), INTEGER 는 내림. 결과 부호는 b 를 따른다.
+     * b 가 0 이면 GnuCOBOL 처럼 0 (harness/probes/batch/FUNC.cbl).
+     */
+    public static BigDecimal mod(BigDecimal a, BigDecimal b) {
+        if (b.signum() == 0) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal q = a.divide(b, 0, java.math.RoundingMode.FLOOR);
+        return a.subtract(b.multiply(q));
+    }
+
+    /**
+     * FUNCTION UPPER-CASE (RT-38): 영문 소문자 a-z 만 대문자로. 다른 바이트(숫자·기호·한글 UTF-8 바이트)는 그대로
+     * (GnuCOBOL 3.1.2 는 C 로캘 toupper, samples/signon 검증).
+     */
+    public static String upperCase(Object x) {
+        char[] c = text(x).toCharArray();
+        for (int i = 0; i < c.length; i++) {
+            if (c[i] >= 'a' && c[i] <= 'z') {
+                c[i] = (char) (c[i] - 32);
+            }
+        }
+        return new String(c);
+    }
+
+    /** FUNCTION LOWER-CASE (RT-38): 영문 대문자 A-Z 만 소문자로. */
+    public static String lowerCase(Object x) {
+        char[] c = text(x).toCharArray();
+        for (int i = 0; i < c.length; i++) {
+            if (c[i] >= 'A' && c[i] <= 'Z') {
+                c[i] = (char) (c[i] + 32);
+            }
+        }
+        return new String(c);
+    }
+
+    private static String text(Object x) {
+        if (x instanceof Field f) {
+            return f.raw();
+        }
+        if (x instanceof BigDecimal bd) {
+            return bd.toPlainString();
+        }
+        return x.toString();
+    }
+
+    private static final java.time.LocalDate DAY_ONE = java.time.LocalDate.of(1600, 12, 31);
+
+    /**
+     * FUNCTION INTEGER-OF-DATE(YYYYMMDD) (RT-38): 1601-01-01 을 1 로 하는 날 수. 1601~9999 년의 실제 날짜가 아니면 0
+     * (GnuCOBOL 은 EC-ARGUMENT-FUNCTION 을 세우고 0 을 돌려준다).
+     */
+    public static BigDecimal integerOfDate(BigDecimal ymd) {
+        long v = ymd.longValue();
+        int y = (int) (v / 10000);
+        int m = (int) (v / 100 % 100);
+        int d = (int) (v % 100);
+        if (v < 0 || y < 1601 || y > 9999) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            return BigDecimal.valueOf(java.time.temporal.ChronoUnit.DAYS.between(DAY_ONE, java.time.LocalDate.of(y, m, d)));
+        } catch (java.time.DateTimeException e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
     // ---------------------------------------------------------------- 비교
 
     /** COBOL 비교. 둘 다 숫자면 값 비교, 아니면 공백 채움 영숫자 비교. */
@@ -149,12 +267,14 @@ public final class Cob {
         }
         String sa = alphaValue(a, b);
         String sb = alphaValue(b, a);
+        CobOptions o = CobOptions.current();
         int n = Math.max(sa.length(), sb.length());
         for (int i = 0; i < n; i++) {
             char ca = i < sa.length() ? sa.charAt(i) : ' ';
             char cb = i < sb.length() ? sb.charAt(i) : ' ';
             if (ca != cb) {
-                return ca < cb ? -1 : 1;
+                // 비교 순서: ASCII 는 바이트 값, COLLATE=EBCDIC 은 cp037 코드 순서 (docs/spec/compile-options.md)
+                return o.weight(ca) < o.weight(cb) ? -1 : 1;
             }
         }
         return 0;
@@ -188,6 +308,9 @@ public final class Cob {
     }
 
     private static String alphaValue(Object x, Object other) {
+        if (x instanceof ZonedField zf && zf.signed && !CobOptions.current().zwb) {
+            return zf.raw(); // NOZWB: 부호 있는 존드 숫자를 영숫자와 비교할 때 부호(오버펀치)를 떼지 않는다
+        }
         if (x instanceof NumericField nf && !nf.isGroup()) {
             return nf.unsignedDigits();
         }
@@ -200,6 +323,9 @@ public final class Cob {
         if (x instanceof Figurative fg) {
             int n = other instanceof Field f ? f.length() : other.toString().length();
             return String.valueOf((char) (fg.fill & 0xFF)).repeat(Math.max(1, n));
+        }
+        if (x instanceof AllLiteral al) {
+            return al.repeatTo(Math.max(al.text().length(), other instanceof Field f ? f.length() : other.toString().length()));
         }
         return x.toString();
     }
@@ -319,6 +445,72 @@ public final class Cob {
     /** 실행 단위를 비운다 (CANCEL 전체에 해당, 테스트용). */
     public static void resetRunUnit() {
         RUN_UNIT.clear();
+        EXTERNAL_AREAS.clear();
+        EXTERNAL_INIT.clear();
+        EXTERNAL_FILES.clear();
+    }
+
+    // ---------------------------------------------------------------- EXTERNAL (RT-41)
+
+    private static final java.util.Map<String, Area> EXTERNAL_AREAS = new java.util.HashMap<>();
+    private static final java.util.Set<String> EXTERNAL_INIT = new java.util.HashSet<>();
+    private static final java.util.Map<String, CobolFile> EXTERNAL_FILES = new java.util.HashMap<>();
+
+    /** EXTERNAL 항목·EXTERNAL 파일 레코드의 영역. 같은 이름은 실행 단위에서 하나이고 길이가 같아야 한다. */
+    public static Area externalArea(String name, int size) {
+        Area a = EXTERNAL_AREAS.computeIfAbsent(name, k -> new Area(size));
+        if (a.size() != size) {
+            throw new CobolRuntimeException("EXTERNAL " + name + ": size " + size + " differs from " + a.size());
+        }
+        return a;
+    }
+
+    /** 이 EXTERNAL 항목을 처음 쓰는 프로그램이면 true (그 프로그램만 VALUE 로 초기화한다). */
+    public static boolean externalFirstUse(String name) {
+        return EXTERNAL_INIT.add(name);
+    }
+
+    /** EXTERNAL 파일 연결. 처음 부른 프로그램이 만들고 이후 프로그램은 같은 연결을 쓴다. */
+    @SuppressWarnings("unchecked")
+    public static <T extends CobolFile> T externalFile(String name, java.util.function.Supplier<T> create) {
+        return (T) EXTERNAL_FILES.computeIfAbsent(name, k -> create.get());
+    }
+
+    /** 특수 레지스터 RETURN-CODE (RT-32): 실행 단위가 나눠 쓰는 S9(9) BINARY 4바이트. 객체는 하나만 두고 값만 지운다. */
+    private static final Area RETURN_CODE = new Area(4);
+
+    public static Area returnCodeArea() {
+        return RETURN_CODE;
+    }
+
+    /** 지금 RETURN-CODE 값. 실행 단위가 끝나면 프로세스 종료 코드가 된다. */
+    public static int returnCode() {
+        return new BinaryField("RETURN-CODE", RETURN_CODE, 0, 9, 0, true).get().intValue();
+    }
+
+    /** 새 실행 단위를 시작할 때 RETURN-CODE 를 0으로 되돌린다. */
+    static void resetReturnCode() {
+        java.util.Arrays.fill(RETURN_CODE.bytes, (byte) 0);
+    }
+
+    /** 실행 단위에서 만든 파일들. 끝날 때 열린 채로 남은 파일을 닫는다. */
+    private static final java.util.List<CobolFile> FILES = new java.util.ArrayList<>();
+
+    static synchronized void registerFile(CobolFile f) {
+        FILES.add(f);
+    }
+
+    /**
+     * 실행 단위가 끝날 때(GOBACK·STOP RUN·ABEND) 닫지 않은 파일을 닫는다.
+     * CLOSE 없이 끝나는 프로그램(CardDemo CBACT01C 의 출력 파일 3개)도 원본처럼 쓴 레코드가 남는다.
+     */
+    public static synchronized void closeOpenFiles() {
+        for (CobolFile f : FILES) {
+            if (f.isOpen()) {
+                f.close();
+            }
+        }
+        FILES.clear();
     }
 
     /**
@@ -326,6 +518,15 @@ public final class Cob {
      * (프로그램 이름 CBSTM03B → 클래스 Cbstm03b, 변환기의 이름 규칙과 같다).
      */
     static CobolProgram subprogram(String program, Class<?> caller) {
+        CobolProgram p = findSubprogram(program, caller);
+        if (p == null) {
+            throw new CobolRuntimeException("CALL '" + program + "' is not available (" + caller.getPackageName() + "." + className(program) + ")");
+        }
+        return p;
+    }
+
+    /** 피호출 프로그램을 찾는다. 변환된 클래스가 없으면 null (CALL ON EXCEPTION). */
+    static CobolProgram findSubprogram(String program, Class<?> caller) {
         CobolProgram p = RUN_UNIT.get(program);
         if (p != null) {
             return p;
@@ -333,6 +534,8 @@ public final class Cob {
         String cls = caller.getPackageName() + "." + className(program);
         try {
             p = (CobolProgram) Class.forName(cls, true, caller.getClassLoader()).getDeclaredConstructor().newInstance();
+        } catch (ClassNotFoundException e) {
+            return null;
         } catch (ReflectiveOperationException | ClassCastException e) {
             throw new CobolRuntimeException("CALL '" + program + "' is not available (" + cls + ")");
         }

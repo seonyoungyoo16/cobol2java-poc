@@ -1,0 +1,21 @@
+L ADMIN01  Adm!n2026#                                 20261207 083000
+L USER0001 Seoyeon#1203                               20261207 090000
+L user0001 Seoyeon#1203                               20261207 090100
+L USER0001 seoyeon#1203                               20261207 090200
+L USER0001 Seoyeon#1203                               20261207 090300
+L NOBODY   Whatever#1                                 20261207 090400
+L                                                     20261207 090500
+L USER0004 Doyun*0404                                 20261207 090600
+L USER0003 Harin&0303                                 20261207 090700
+L USER0006 Yejun%0606                                 20261207 090800
+L USER0002 Jihoon$0715                                20261207 091000
+C USER0002 Jihoon$0715      short1!                   20261207 091100
+C USER0002 Jihoon$0715      LongPassword              20261207 091200
+C USER0002 Jihoon$0715      Has Space#12              20261207 091300
+C USER0002 Jihoon$0715      Grave`mark12              20261207 091400
+C USER0002 Jihoon$0715      Jihoon$0715               20261207 091500
+C USER0002 Wrong#0000       Jihoon$2026               20261207 091600
+C USER0002 Jihoon$0715      Jihoon$2026               20261207 091700
+L USER0002 Jihoon$0715                                20261207 091800
+L USER0002 Jihoon$2026                                20261207 091900
+X USER0001 Seoyeon#1203                               20261207 092000

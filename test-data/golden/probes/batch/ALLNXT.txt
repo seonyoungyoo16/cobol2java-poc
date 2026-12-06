@@ -1,0 +1,10 @@
+[----------][ABABABA][     ][****XYZXY]
+7777
+[==========][pqpqpqp]
+EQ ALL =
+EQ ALL pq
+NE ALL p
+LOOP 01
+LOOP 02
+NEXT SENTENCE TARGET I=03 CNT=03
+END

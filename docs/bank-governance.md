@@ -166,5 +166,6 @@
 
 확인하지 못한 것:
 
-- 실제 사내 LLM 게이트웨이로의 전송. 정책에 등록한 `llm-gw.corp.internal`은 이 PC에서 이름 풀이가 안 돼 연결 실패로 끝났다(외부로 나간 데이터 없음). 전송 경로는 가짜 서버 테스트로만 확인했다.
+- 실제 사내 LLM 게이트웨이로의 전송. 정책에 등록한 `llm-gw.corp.internal`은 이 PC에서 이름 풀이가 안 돼 연결 실패로 끝났다(외부로 나간 데이터 없음).
+  2026-12-06: 그 역할을 하는 같은 PC의 AI 게이트웨이(`AiGateway`, 127.0.0.1:8791)를 만들어 정책 변경(보안관리자 재인증·`AI_POLICY_CHANGED`) → 개발자 미리 보기·전송(`AI_SENT`) → 게이트웨이 → Anthropic API → 화면 스트림·저장까지 실제로 확인했다. 실패는 원인과 함께 `AI_FAILED`로 남고, 외부로 나가기 전 실패는 하루 한도에서 빠진다(`AssistantTest`, `AiGatewayTest`, `GovernanceTest`). 실제 은행 게이트웨이(TLS·인증·DLP)와의 연동은 여전히 확인하지 못했다.
 - Chrome 1440px 창(이 PC의 Chrome은 1745px 창만 확인), 실제 은행 SSO·AD 연동, HTTPS 종단(현재 127.0.0.1 전용, `cookie.secure` 설정만 있음), 감사 기록의 외부 WORM 저장소 이관.

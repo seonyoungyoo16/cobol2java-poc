@@ -13,7 +13,8 @@ import java.util.Set;
 /**
  * 고정 형식(fixed format) COBOL 소스를 토큰으로 바꾼다.
  * 1~6열 일련번호, 7열 표시 영역(*, /, D 주석, - 연속), 8~72열 코드, 73열 이후 무시.
- * COPY 문은 COPYBOOK 토큰으로 펼친다 (REPLACING은 미지원으로 진단).
+ * COPY 문은 COPYBOOK 토큰으로 펼친다. REPLACING 은 COPYBOOK 의 논리 줄(8~72열, 연속 줄을 합친 뒤)을
+ * 텍스트 단어 단위로 바꾼 뒤 토큰화한다 (RT-39, docs/spec/runtime-rules.md).
  */
 public final class Lexer {
     private final List<Path> copyDirs;
@@ -58,15 +59,20 @@ public final class Lexer {
                 Token nameTok = toks.get(i + 1);
                 String name = nameTok.text().toUpperCase(Locale.ROOT);
                 int j = i + 2;
-                boolean replacing = false;
+                int replacingAt = -1;
                 while (j < toks.size() && toks.get(j).kind() != Token.Kind.PERIOD) {
-                    if (toks.get(j).is("REPLACING")) {
-                        replacing = true;
+                    if (replacingAt < 0 && toks.get(j).is("REPLACING")) {
+                        replacingAt = j;
                     }
                     j++;
                 }
-                if (replacing) {
-                    problems.add(t.where() + " COPY " + name + " REPLACING is not supported");
+                List<Replacement> replacements = List.of();
+                if (replacingAt >= 0) {
+                    replacements = parseReplacing(toks.subList(replacingAt + 1, j));
+                    if (replacements == null) {
+                        problems.add(t.where() + " COPY " + name + " REPLACING operands are not understood");
+                        replacements = List.of();
+                    }
                 }
                 Path book = findCopybook(name);
                 if (book == null) {
@@ -75,7 +81,7 @@ public final class Lexer {
                     problems.add(t.where() + " COPY nesting too deep: " + name);
                 } else {
                     copybooks.add(name);
-                    List<Token> inner = lexText(Files.readString(book, StandardCharsets.ISO_8859_1), book.getFileName().toString(), false);
+                    List<Token> inner = lexText(Files.readString(book, StandardCharsets.ISO_8859_1), book.getFileName().toString(), false, replacements);
                     out.addAll(expandCopies(inner, depth + 1));
                 }
                 i = j; // COPY ... . 까지 건너뜀
@@ -98,8 +104,222 @@ public final class Lexer {
         return null;
     }
 
-    /** 표시 영역을 처리해 논리 줄(파일, 줄번호, 8~72열 텍스트)을 만든 뒤 토큰화. */
+    // ================================================================ COPY REPLACING
+
+    /** REPLACING 한 쌍. from 은 비교 키(텍스트 단어) 목록, to 는 그 자리에 쓸 원문. mode: FULL / LEADING / TRAILING. */
+    record Replacement(List<String> from, String to, String mode) {
+    }
+
+    /** REPLACING 뒤 토큰(마침표 앞까지)을 쌍으로 읽는다. 이해할 수 없으면 null. */
+    static List<Replacement> parseReplacing(List<Token> ops) {
+        List<Replacement> out = new ArrayList<>();
+        int[] k = {0};
+        while (k[0] < ops.size()) {
+            String mode = "FULL";
+            if (ops.get(k[0]).is("LEADING") || ops.get(k[0]).is("TRAILING")) {
+                mode = ops.get(k[0]).text();
+                k[0]++;
+            }
+            List<Token> from = operand(ops, k);
+            if (from == null || from.isEmpty() || k[0] >= ops.size() || !ops.get(k[0]).is("BY")) {
+                return null;
+            }
+            k[0]++;
+            List<Token> to = operand(ops, k);
+            if (to == null) {
+                return null;
+            }
+            if (!mode.equals("FULL") && (from.size() != 1 || from.get(0).kind() != Token.Kind.WORD)) {
+                return null; // LEADING/TRAILING 은 단어 하나만 받는다
+            }
+            List<String> keys = new ArrayList<>();
+            for (Token f : from) {
+                keys.add(key(f));
+            }
+            StringBuilder text = new StringBuilder();
+            for (Token x : to) {
+                if (text.length() > 0) {
+                    text.append(' ');
+                }
+                text.append(source(x));
+            }
+            out.add(new Replacement(keys, text.toString(), mode));
+        }
+        return out;
+    }
+
+    /** 피연산자 하나: ==의사 텍스트== 또는 단어·리터럴·숫자 하나. */
+    private static List<Token> operand(List<Token> ops, int[] k) {
+        if (k[0] + 1 < ops.size() && ops.get(k[0]).isOp("=") && ops.get(k[0] + 1).isOp("=")) {
+            int a = k[0] + 2;
+            for (int b = a; b + 1 < ops.size(); b++) {
+                if (ops.get(b).isOp("=") && ops.get(b + 1).isOp("=")) {
+                    k[0] = b + 2;
+                    return new ArrayList<>(ops.subList(a, b));
+                }
+            }
+            return null;
+        }
+        if (k[0] >= ops.size()) {
+            return null;
+        }
+        Token t = ops.get(k[0]++);
+        return t.kind() == Token.Kind.WORD || t.kind() == Token.Kind.STRING || t.kind() == Token.Kind.NUMBER ? List.of(t) : null;
+    }
+
+    private static String key(Token t) {
+        return t.kind() == Token.Kind.STRING ? "'" + t.text() + "'" : t.text().toUpperCase(Locale.ROOT);
+    }
+
+    private static String source(Token t) {
+        return t.kind() == Token.Kind.STRING ? "'" + t.text().replace("'", "''") + "'" : t.text();
+    }
+
+    /** 한 줄 안의 텍스트 단어: [시작, 끝) 과 비교 키. */
+    private record Word(int start, int end, String key, boolean isWord) {
+    }
+
+    /**
+     * 논리 줄을 텍스트 단어로 나눈다. 리터럴, COBOL 단어(영숫자·하이픈·밑줄), PIC 문자열, 소수, 구두점(** >= <= 는 한 단어).
+     * 공백·쉼표·세미콜론은 구분자다. 'X'-CLE 처럼 리터럴 바로 뒤에 붙은 -CLE 는 별개의 단어가 되어,
+     * 리터럴을 바꾸면 BASEB-CLE 로 이어진다 (GnuCOBOL 3.1.2 가 같은 원문을 받아들임: taxe-fonciere EFITA3B8).
+     */
+    private static List<Word> words(String s) {
+        List<Word> w = new ArrayList<>();
+        int n = s.length();
+        int i = 0;
+        boolean pic = false;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == ' ' || c == ',' || c == ';') {
+                i++;
+                continue;
+            }
+            int j;
+            if (pic) {
+                j = i;
+                while (j < n && s.charAt(j) != ' ') {
+                    j++;
+                }
+                if (j - i > 1 && s.charAt(j - 1) == '.') {
+                    j--;
+                }
+                String run = s.substring(i, j).toUpperCase(Locale.ROOT);
+                w.add(new Word(i, j, run, true));
+                pic = run.equals("IS"); // PIC IS X(2)
+                i = j;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                StringBuilder lit = new StringBuilder();
+                j = i + 1;
+                while (j < n) {
+                    char d = s.charAt(j);
+                    if (d == c) {
+                        if (j + 1 < n && s.charAt(j + 1) == c) {
+                            lit.append(c);
+                            j += 2;
+                            continue;
+                        }
+                        j++;
+                        break;
+                    }
+                    lit.append(d);
+                    j++;
+                }
+                w.add(new Word(i, j, "'" + lit + "'", false));
+                i = j;
+                continue;
+            }
+            if (Character.isLetterOrDigit(c) || c == '-' || c == '_') {
+                j = i;
+                while (j < n && (Character.isLetterOrDigit(s.charAt(j)) || s.charAt(j) == '-' || s.charAt(j) == '_')) {
+                    j++;
+                }
+                String word = s.substring(i, j);
+                if (word.chars().allMatch(Character::isDigit) && j + 1 < n && s.charAt(j) == '.' && Character.isDigit(s.charAt(j + 1))) {
+                    j++;
+                    while (j < n && Character.isDigit(s.charAt(j))) {
+                        j++;
+                    }
+                }
+                String up = s.substring(i, j).toUpperCase(Locale.ROOT);
+                w.add(new Word(i, j, up, true));
+                pic = up.equals("PIC") || up.equals("PICTURE");
+                i = j;
+                continue;
+            }
+            j = i + 1;
+            if (j < n && ((c == '*' && s.charAt(j) == '*') || ((c == '>' || c == '<') && s.charAt(j) == '='))) {
+                j++;
+            }
+            w.add(new Word(i, j, s.substring(i, j), false));
+            i = j;
+        }
+        return w;
+    }
+
+    /** 한 논리 줄에 REPLACING 을 적용한다. 바뀐 결과는 다시 비교하지 않는다. */
+    static String applyReplacing(String line, List<Replacement> reps) {
+        if (reps.isEmpty()) {
+            return line;
+        }
+        List<Word> ws = words(line);
+        StringBuilder out = new StringBuilder();
+        int copied = 0;
+        int i = 0;
+        while (i < ws.size()) {
+            boolean done = false;
+            for (Replacement r : reps) {
+                if (r.mode().equals("FULL")) {
+                    int k = r.from().size();
+                    if (i + k > ws.size()) {
+                        continue;
+                    }
+                    boolean match = true;
+                    for (int x = 0; x < k && match; x++) {
+                        match = ws.get(i + x).key().equals(r.from().get(x));
+                    }
+                    if (match) {
+                        out.append(line, copied, ws.get(i).start()).append(r.to());
+                        copied = ws.get(i + k - 1).end();
+                        i += k;
+                        done = true;
+                        break;
+                    }
+                } else {
+                    Word w = ws.get(i);
+                    String f = r.from().get(0);
+                    if (w.isWord() && w.key().length() > f.length()) {
+                        if (r.mode().equals("LEADING") && w.key().startsWith(f)) {
+                            out.append(line, copied, w.start()).append(r.to());
+                            copied = w.start() + f.length();
+                        } else if (r.mode().equals("TRAILING") && w.key().endsWith(f)) {
+                            out.append(line, copied, w.end() - f.length()).append(r.to());
+                            copied = w.end();
+                        } else {
+                            continue;
+                        }
+                        i++;
+                        done = true;
+                        break;
+                    }
+                }
+            }
+            if (!done) {
+                i++;
+            }
+        }
+        out.append(line, copied, line.length());
+        return out.toString();
+    }
+
     List<Token> lexText(String text, String file, boolean countLines) {
+        return lexText(text, file, countLines, List.of());
+    }
+
+    /** 표시 영역을 처리해 논리 줄(파일, 줄번호, 8~72열 텍스트)을 만든 뒤 (REPLACING 을 적용하고) 토큰화. */
+    List<Token> lexText(String text, String file, boolean countLines, List<Replacement> replacements) {
         String[] lines = text.split("\r?\n", -1);
         List<String> codes = new ArrayList<>();
         List<Integer> lineNos = new ArrayList<>();
@@ -140,7 +360,7 @@ public final class Lexer {
         }
         List<Token> toks = new ArrayList<>();
         for (int i = 0; i < codes.size(); i++) {
-            tokenizeLine(codes.get(i), file, lineNos.get(i), toks);
+            tokenizeLine(applyReplacing(codes.get(i), replacements), file, lineNos.get(i), toks);
         }
         return toks;
     }
@@ -279,6 +499,23 @@ public final class Lexer {
                 }
                 continue;
             }
+            // 쉼표 바로 뒤의 부호 붙은 숫자는 부호 있는 리터럴이다: FUNCTION MOD(11, -5) (RT-36).
+            // 쉼표를 공백처럼 버리면 '11 - 5' 한 식으로 읽히기 때문에, 이 경우만 부호를 숫자에 붙인다.
+            if ((c == '-' || c == '+') && i + 1 < n && Character.isDigit(s.charAt(i + 1)) && prevNonSpace(s, i) == ',') {
+                int j = i + 1;
+                while (j < n && Character.isDigit(s.charAt(j))) {
+                    j++;
+                }
+                if (j + 1 < n && s.charAt(j) == '.' && Character.isDigit(s.charAt(j + 1))) {
+                    j++;
+                    while (j < n && Character.isDigit(s.charAt(j))) {
+                        j++;
+                    }
+                }
+                toks.add(new Token(Token.Kind.NUMBER, (c == '-' ? "-" : "") + s.substring(i + 1, j), file, line));
+                i = j;
+                continue;
+            }
             if (c == '=' || c == '+' || c == '/') {
                 toks.add(new Token(Token.Kind.OP, String.valueOf(c), file, line));
                 i++;
@@ -326,6 +563,15 @@ public final class Lexer {
             problems.add(file + ":" + line + " unexpected character '" + c + "'");
             i++;
         }
+    }
+
+    private static char prevNonSpace(String s, int i) {
+        for (int k = i - 1; k >= 0; k--) {
+            if (s.charAt(k) != ' ') {
+                return s.charAt(k);
+            }
+        }
+        return ' ';
     }
 
     private static boolean isWordChar(char c) {

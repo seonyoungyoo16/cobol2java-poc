@@ -166,7 +166,7 @@ final class GovApi {
         }
         List<Map<String, Object>> log = new ArrayList<>();
         for (Map<String, Object> r : gov.audit.all()) {
-            if (List.of("AI_SENT", "AI_BLOCKED", "AI_POLICY_CHANGED").contains(r.get("action"))) {
+            if (List.of("AI_SENT", "AI_FAILED", "AI_BLOCKED", "AI_POLICY_CHANGED").contains(r.get("action"))) {
                 Map<String, Object> x = new LinkedHashMap<>(r);
                 x.put("actorName", gov.nameOf((String) r.get("actor")));
                 log.add(0, x);
