@@ -31,6 +31,25 @@ const step = async (name, fn) => {
     assert.equal(await node('pgm:IDCAMS').count(), 0, '유틸리티 단계는 기본으로 숨긴다');
   });
 
+  await step('연결선은 채우지 않은 가는 선이고 화살촉은 8px로 고정', async () => {
+    const s = await page.evaluate(() => {
+      const edges = [...document.querySelectorAll('#gsvg path.edge')];
+      const cs = edges.map((p) => getComputedStyle(p));
+      const m = document.querySelector('#gsvg marker');
+      return {
+        n: edges.length,
+        filled: cs.filter((c) => c.fill !== 'none').length,
+        maxStroke: Math.max(...cs.map((c) => parseFloat(c.strokeWidth))),
+        units: m.getAttribute('markerUnits'), w: m.getAttribute('markerWidth'),
+      };
+    });
+    assert.ok(s.n > 0, 'edges drawn');
+    assert.equal(s.filled, 0, 'no edge is filled (filled curves look like thick bands)');
+    assert.ok(s.maxStroke <= 2, `stroke ${s.maxStroke}px`);
+    assert.equal(s.units, 'userSpaceOnUse');
+    assert.equal(s.w, '8');
+  });
+
   await step('노드를 누르면 영향 범위만 진하게, 옆 패널에 한글 설명과 관계', async () => {
     await node('pgm:CBSTM03B').click();
     assert.equal((await query()).focus, 'pgm:CBSTM03B');

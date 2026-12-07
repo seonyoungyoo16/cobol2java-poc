@@ -286,7 +286,7 @@
           ${st ? `<circle class="st st-${st[0]}" cx="${nodeW - 10}" cy="10" r="4"><title>${st[2]}</title></circle>` : ''}
           <title>${esc(`${KIND[x.kind][0]} ${x.name}${x.title ? ` · ${x.title}` : ''}`)}</title></g>`;
       }).join('');
-      const markers = Object.keys(EDGE).map((t) => `<marker id="arr-${t}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="${EDGE[t][1]}" d="M0,0 L8,4 L0,8 z"/></marker>`).join('');
+      const markers = Object.keys(EDGE).map((t) => `<marker id="arr-${t}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="${EDGE[t][1]}" d="M0,0 L8,4 L0,8 z"/></marker>`).join('');
       const heads = ['Job', '단계', '프로그램', '호출되는 프로그램', '카피북', '데이터셋·테이블'];
       const colHead = cols.map((cl, ci) => {
         const k = byId.get(cl[0]).kind;
