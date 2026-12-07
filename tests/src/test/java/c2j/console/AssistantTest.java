@@ -317,6 +317,27 @@ class AssistantTest {
         assertEquals(before + 1, dev.json("/api/assist/CBTRN01C").get("policy") instanceof Map<?, ?> p ? ((Number) p.get("today")).longValue() : -1);
     }
 
+    /** 한글 주석이 있는 UTF-8 원본(로그인 샘플): 콘솔 API → 실제 요청 본문까지 한글이 그대로 간다. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void koreanCommentsReachTheRequestBodyAsWritten() throws Exception {
+        Path app = Path.of("samples/signon");
+        Workspace sw = new Workspace("업무 포털 인증", List.of(app.resolve("cbl/AUTHSVC.cbl")), List.of(app.resolve("cpy")), tmp.resolve("signon-runs"));
+        Server ss = GovKit.server(sw, new Assistant(sw, client, tmp.resolve("signon-assist")), gov);
+        try {
+            GovKit.User u = GovKit.login(ss.port(), "dy.kim");
+            String sha = (String) u.json("/api/assist/AUTHSVC/preview").get("sha256");
+            HttpResponse<String> r = u.post("/api/assist/AUTHSVC", Map.of("model", "claude-opus-5-5", "sha256", sha));
+            assertEquals(200, r.statusCode(), r.body());
+            String sent = String.valueOf(((Map<String, Object>) ((List<Object>) bodies.get(0).get("messages")).get(0)).get("content"));
+            assertTrue(sent.contains("사용자 인증 서비스 (호출형)"), "COBOL comment");
+            assertTrue(sent.contains("AUTHCOMM: AUTHSVC 호출 영역"), "copybook comment");
+            assertFalse(sent.contains(new String("사용자".getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1)), "no Latin-1 mojibake");
+        } finally {
+            ss.stop();
+        }
+    }
+
     @Test
     void approverMayNotSendSourcesOut() throws Exception {
         GovKit.User ap = GovKit.login(server.port(), "yj.choi");

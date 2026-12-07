@@ -467,10 +467,11 @@ public final class Assistant {
             sb.append("</verification>\n\n");
         }
         sb.append("프로그램: ").append(s.id()).append(" (").append(s.file()).append(")\n\n");
-        sb.append("<cobol file=\"").append(s.file()).append("\">\n").append(numbered(s.cobol())).append("</cobol>\n\n");
+        sb.append("<cobol file=\"").append(s.file()).append("\">\n").append(numbered(text(s.cobol()))).append("</cobol>\n\n");
         for (Map.Entry<String, String> c : s.copybooks().entrySet()) {
-            sb.append("<copybook file=\"").append(c.getKey()).append("\">\n").append(c.getValue());
-            if (!c.getValue().endsWith("\n")) {
+            String cpy = text(c.getValue());
+            sb.append("<copybook file=\"").append(c.getKey()).append("\">\n").append(cpy);
+            if (!cpy.endsWith("\n")) {
                 sb.append('\n');
             }
             sb.append("</copybook>\n\n");
@@ -520,6 +521,14 @@ public final class Assistant {
                     """);
         }
         return sb.toString();
+    }
+
+    /**
+     * 원본·카피북은 바이트를 그대로 지키려고 ISO-8859-1 로 읽어 둔다. 모델에 보낼 때는 화면과 같이
+     * 올바른 UTF-8 이면 풀어서 한글 주석이 깨지지 않게 하고, 아니면 바이트 그대로 둔다.
+     */
+    static String text(String bytePreserved) {
+        return Workspace.displayText(bytePreserved.getBytes(StandardCharsets.ISO_8859_1));
     }
 
     private static String numbered(String text) {
