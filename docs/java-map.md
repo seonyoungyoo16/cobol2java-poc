@@ -85,7 +85,8 @@ VERIFY_DIRS="out/verify ../cobol2java-poc/out/verify" ./scripts/java-map.sh   # 
 
 - Floorplan 화면 글자(메뉴·버튼)는 영어다. 지도 내용만 한국어.
 - 질문 칸은 콘솔 안에서만 숨긴다. `--serve`나 새 창으로 열면 그대로 보인다(누르면 CLI가 없다는 안내만 나온다).
-- 화면 시안(승인본): `docs/mockups/console-java-map/` (`python -m http.server 8797 --directory docs/mockups/console-java-map`, 지도는 8796에 떠 있어야 함. `?state=empty`·`?state=error`로 빈 상태·실패 상태).
+- 개선 시안(검토 중): `docs/mockups/console-java-map-v2/` — 목록에서 하나를 고르면 그 프로그램의 데이터 흐름·원본과 다른 곳·대조 기록·문단을 한 장으로 보여 주고, Floorplan 전체 지도는 버튼으로 연다. 데이터는 `node harness/java-map/mock-data.mjs > docs/mockups/console-java-map-v2/data.js`(`VERIFY_DIRS`로 기록 폴더, `;`로도 구분), 미리보기 `python -m http.server 8798 --directory docs/mockups/console-java-map-v2`(전체 지도는 8796).
+- 첫 화면 시안: `docs/mockups/console-java-map/` (`python -m http.server 8797 --directory docs/mockups/console-java-map`, 지도는 8796에 떠 있어야 함. `?state=empty`·`?state=error`로 빈 상태·실패 상태).
 - 다시 만들기는 서버 PC에 bash·node·Java 빌드가 있어야 한다. 시간 제한은 두지 않았다(이 PC에서 약 18초).
 - 포털 서버의 요청 9종은 JDK HttpServer `switch`라 Floorplan이 엔드포인트로 찾지 못한다. 화면 → 서버 선은 `make-map.mjs`가 직접 넣는다.
 - 변환본이 늘면 `scripts/java-map.sh`의 프로그램 목록과 `labels.json`에 추가해야 한다.
