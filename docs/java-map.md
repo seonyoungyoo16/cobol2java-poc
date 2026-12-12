@@ -63,6 +63,6 @@ VERIFY_DIRS="out/verify ../cobol2java-poc/out/verify" ./scripts/java-map.sh   # 
 
 - Floorplan 화면 글자(메뉴·버튼)는 영어다. 지도 내용만 한국어.
 - 질문 칸("Asking needs the Claude Code CLI…")이 그대로 보인다. 숨기려면 Floorplan을 고치거나 사내 LLM을 붙이는 별도 작업이 필요하다.
-- 콘솔(Paritas) 메뉴에는 아직 넣지 않았다. 기존 화면을 바꾸는 일이라 화면 시안을 먼저 확인받는다.
+- 콘솔(Paritas) 메뉴에는 아직 넣지 않았다. 화면 시안: `docs/mockups/console-java-map/` (`python -m http.server 8797 --directory docs/mockups/console-java-map`, 지도는 8796에 떠 있어야 함. `?state=empty`·`?state=error`로 빈 상태·실패 상태).
 - 포털 서버의 요청 9종은 JDK HttpServer `switch`라 Floorplan이 엔드포인트로 찾지 못한다. 화면 → 서버 선은 `make-map.mjs`가 직접 넣는다.
 - 변환본이 늘면 `scripts/java-map.sh`의 프로그램 목록과 `labels.json`에 추가해야 한다.

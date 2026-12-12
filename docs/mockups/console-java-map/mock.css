@@ -1,0 +1,44 @@
+/* Java 지도 화면 (콘솔 app.css 위에 더하는 부분) */
+.jm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 1700px) { .jm-grid { grid-template-columns: minmax(0, 1fr) 440px; } }
+
+.jm-map { display: flex; flex-direction: column; overflow: hidden; }
+.jm-frame { position: relative; height: calc(100vh - 290px); min-height: 520px; background: #fbfbfc; border-top: 1px solid var(--line-soft); }
+.jm-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 1699px) { .jm-frame { height: 66vh; min-height: 460px; } }
+@media (max-width: 480px) { .jm-frame { height: 56vh; min-height: 360px; } }
+.jm-frame .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fbfbfc; }
+.jm-frame .empty p { max-width: 46ch; }
+
+.jm-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; text-align: left; font-size: 13px; color: var(--text-2); }
+.jm-steps li { display: flex; align-items: center; gap: 8px; }
+.jm-steps li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+.jm-steps li.done { color: var(--text); }
+.jm-steps li.done::before { background: var(--ok); }
+.jm-steps li.now { color: var(--primary); font-weight: 600; }
+.jm-steps li.now::before { background: var(--primary); animation: jm-pulse 1s ease-in-out infinite; }
+@keyframes jm-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .jm-steps li.now::before { animation: none; } }
+
+.jm-legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-3); font-size: 12px; }
+.jm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.jm-legend i { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
+
+.jm-list { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 340px); min-height: 360px; overflow: auto; }
+@media (max-width: 1699px) {
+  .jm-list { max-height: none; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .jm-row { border-right: 1px solid var(--line-soft); }
+}
+@media (max-width: 480px) { .jm-list { grid-template-columns: minmax(0, 1fr); } }
+.jm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+.jm-row:hover { background: var(--head); }
+.jm-row[aria-current="true"] { background: var(--primary-bg); box-shadow: inset 3px 0 0 var(--primary); }
+.jm-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.jm-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jm-name .mono { font-weight: 500; color: var(--text-2); margin-left: 6px; font-size: 12px; }
+.jm-meta { grid-column: 1 / -1; color: var(--text-3); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+.jm-desc { grid-column: 1 / -1; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.jm-actions { grid-column: 1 / -1; display: none; gap: 6px; margin-top: 6px; }
+.jm-row[aria-current="true"] .jm-actions { display: flex; }
+.jm-bad { color: var(--err); }
+.jm-src { display: flex; gap: 8px; align-items: center; color: var(--text-3); font-size: 12px; }
