@@ -27,8 +27,10 @@ import java.util.concurrent.Executors;
  * <pre>
  *   java -cp build/converter:build/harness:build/console c2j.console.Server
  *        [--port 8790] [--root 프로젝트 폴더] [--src 폴더|파일...] [--copy 폴더] [--runs out/verify] [--web console/web]
- *        [--name 이름] [--gov 폴더] [--seed-accounts]
+ *        [--name 이름] [--gov 폴더] [--seed-accounts] [--javamap 지도폴더] [--javamap-runs 폴더...] [--bash 경로]
  * </pre>
+ * --javamap: Java 지도 폴더(기본 out/java-map/app/floorplan, scripts/java-map.sh 가 만든다). 다시 만들기는 --bash 로 그 스크립트를 돌리고,
+ *   동등성 기록은 --runs 폴더와 --javamap-runs 폴더(공백 없는 경로)에서 읽는다.
  * --seed-accounts: 계정 파일이 없을 때 교육용 계정 6개(비밀번호 공통)를 만들고 로그인 화면에 미리 채운다. 운영에서는 쓰지 않는다.
  */
 public final class Server {
@@ -38,6 +40,7 @@ public final class Server {
     private final Assistant assistant;
     private final Governance gov;
     private final GovApi govApi;
+    private volatile JavaMap javaMap;
 
     public Server(Workspace ws, Path web, int port, Assistant assistant, Governance gov) throws IOException {
         this.ws = ws;
@@ -49,8 +52,15 @@ public final class Server {
         this.web = web.toAbsolutePath().normalize();
         this.http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         http.createContext("/api/", this::api);
+        http.createContext("/javamap/", this::javaMapFile);
         http.createContext("/", this::staticFile);
         http.setExecutor(Executors.newFixedThreadPool(8));
+    }
+
+    /** Java 지도를 붙인다 (없으면 화면이 "지도 없음"을 보여 준다). */
+    public Server withJavaMap(JavaMap m) {
+        this.javaMap = m;
+        return this;
     }
 
     public void start() {
@@ -76,6 +86,9 @@ public final class Server {
         boolean seed = false;
         String name = "CardDemo 배치";
         Path catalog = null;
+        Path javamap = null;
+        String bash = "bash";
+        List<Path> javamapRuns = new ArrayList<>();
         List<Path> gCobol = new ArrayList<>();
         List<Path> gJcl = new ArrayList<>();
         List<Path> gCopy = new ArrayList<>();
@@ -95,6 +108,13 @@ public final class Server {
                 case "--gov" -> govDir = Path.of(args[++i]);
                 case "--seed-accounts" -> seed = true;
                 case "--catalog" -> catalog = Path.of(args[++i]);
+                case "--javamap" -> javamap = Path.of(args[++i]);
+                case "--bash" -> bash = args[++i];
+                case "--javamap-runs" -> {
+                    while (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                        javamapRuns.add(Path.of(args[++i]));
+                    }
+                }
                 case "--graph-cobol", "--graph-jcl", "--graph-copy" -> {
                     List<Path> target = args[i].equals("--graph-cobol") ? gCobol : args[i].equals("--graph-jcl") ? gJcl : gCopy;
                     while (i + 1 < args.length && !args[i + 1].startsWith("--")) {
@@ -143,6 +163,11 @@ public final class Server {
         ClaudeClient claude = ClaudeClient.fromEnv();
         Governance gov = new Governance(govDir, Clock.systemUTC(), seed);
         Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist"), root), gov);
+        Path rootAbs = root.toAbsolutePath().normalize();
+        s.withJavaMap(new JavaMap(javamap != null ? javamap : rootAbs.resolve("out/java-map/app/floorplan"),
+                List.of(bash, "scripts/java-map.sh"), rootAbs,
+                Map.of("VERIFY_DIRS", String.join(" ", java.util.stream.Stream.concat(java.util.stream.Stream.of(runs), javamapRuns.stream())
+                        .map(p -> p.toAbsolutePath().normalize().toString().replace('\\', '/')).toList()))));
         s.start();
         System.out.println("console ready: http://127.0.0.1:" + s.port() + "/");
         System.out.println("governance: " + govDir.toAbsolutePath().normalize() + (seed ? " (seed accounts)" : ""));
@@ -250,6 +275,9 @@ public final class Server {
     /** 기존 콘솔 API (인벤토리·코드·검증·AI 검토). 조회도 감사 기록에 남긴다. */
     private Object console(HttpExchange ex, Governance.Session s, String method, String[] seg, Map<String, String> q, String path)
             throws IOException, InterruptedException {
+        if (seg[0].equals("javamap") && method.equals("POST")) {
+            return javaMapApi(s, method, seg);
+        }
         if (seg[0].equals("assist") && seg.length == 2 && method.equals("POST")) {
             assist(ex, s, seg[1]);
             return GovApi.SENT;
@@ -274,6 +302,9 @@ public final class Server {
         }
         if (!method.equals("GET")) {
             throw new Governance.Denied(405, "허용되지 않는 요청입니다");
+        }
+        if (seg[0].equals("javamap")) {
+            return javaMapApi(s, method, seg);
         }
         if (seg.length == 1 && seg[0].equals("graph")) {
             return ws.graphView();
@@ -303,6 +334,75 @@ public final class Server {
                     intParam(q, "limit", 200), "true".equals(q.get("onlyDiff")));
         }
         throw new Workspace.NotFound("없는 API입니다: " + path);
+    }
+
+    // ---------------------------------------------------------------- Java 지도
+
+    /** GET /api/javamap: 요약, POST /api/javamap/rebuild: 다시 만들기(전환 개발자만). 둘 다 감사 기록에 남긴다. */
+    private Object javaMapApi(Governance.Session s, String method, String[] seg) throws IOException {
+        JavaMap m = javaMap;
+        if (method.equals("GET") && seg.length == 1) {
+            if (m == null) {
+                Map<String, Object> none = new LinkedHashMap<>();
+                none.put("available", false);
+                none.put("canRebuild", false);
+                return none;
+            }
+            Map<String, Object> sum = m.summary();
+            gov.record(s, "JAVAMAP_VIEWED", "java-map", Map.of("available", sum.get("available")));
+            return sum;
+        }
+        if (method.equals("GET") && seg.length == 2 && seg[1].equals("status")) {
+            return m == null ? Map.of("state", "idle") : m.status();
+        }
+        if (method.equals("POST") && seg.length == 2 && seg[1].equals("rebuild")) {
+            Governance.User u = gov.user(s.userId);
+            if (u.role != Governance.Role.dev) {
+                throw gov.deny(s, "java-map", "지도 다시 만들기는 전환 개발자만 할 수 있습니다.");
+            }
+            if (m == null) {
+                throw new Governance.Denied(409, "이 서버에는 Java 지도가 설정되지 않았습니다.");
+            }
+            String role = u.role.name();
+            String ip = s.ip;
+            String userId = s.userId;
+            boolean started = m.start(userId, r -> {
+                Map<String, Object> d = new LinkedHashMap<>();
+                d.put("seconds", r.seconds());
+                if (r.error() != null) {
+                    d.put("error", r.error());
+                }
+                gov.audit.append(userId, role, ip, "JAVAMAP_REBUILT", "java-map", r.ok() ? "ok" : "fail", d);
+            });
+            if (!started) {
+                throw new Governance.Denied(409, "지도를 이미 만드는 중입니다. 끝난 뒤 다시 시도해 주세요.", Map.of("rebuild", m.status()));
+            }
+            gov.record(s, "JAVAMAP_REBUILD_REQUESTED", "java-map", Map.of());
+            return m.status();
+        }
+        throw new Workspace.NotFound("없는 API입니다: /api/" + String.join("/", seg));
+    }
+
+    /** /javamap/ 정적 파일: 로그인한 사용자만. */
+    private void javaMapFile(HttpExchange ex) throws IOException {
+        try (ex) {
+            JavaMap m = javaMap;
+            Governance.Session s = gov.session(cookie(ex, "c2j_sid"));
+            if (!ex.getRequestMethod().equals("GET")) {
+                send(ex, 405, "text/plain; charset=utf-8", "405");
+                return;
+            }
+            if (s == null || gov.user(s.userId).mustChange) {
+                send(ex, 401, "text/plain; charset=utf-8", "로그인이 필요합니다.");
+                return;
+            }
+            if (m == null) {
+                send(ex, 404, "text/plain; charset=utf-8", "not found");
+                return;
+            }
+            String rel = URLDecoder.decode(ex.getRequestURI().getRawPath().substring("/javamap/".length()), StandardCharsets.UTF_8);
+            m.serve(ex, rel);
+        }
     }
 
     /** Neo4j 내보내기: cypher(붙여 넣어 실행) 또는 zip(LOAD CSV 용 CSV 2개와 스크립트). 감사 기록에 남긴다. */

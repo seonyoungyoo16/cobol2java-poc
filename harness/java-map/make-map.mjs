@@ -176,4 +176,29 @@ const outDir = path.join(appDir, 'floorplan');
 fs.mkdirSync(path.join(outDir, 'descriptions'), { recursive: true });
 fs.writeFileSync(path.join(outDir, 'architecture.json'), JSON.stringify(architecture, null, 2) + '\n');
 fs.writeFileSync(path.join(outDir, 'descriptions', 'c2j.json'), JSON.stringify({ files: descFiles, routes: {} }, null, 2) + '\n');
+// 콘솔 "Java 지도" 화면이 읽는 요약 (지도 메모와 같은 판정)
+const groupOf = (file) => Object.entries(L.groups).find(([, g]) => !g.parent && g.paths.some((p) => file.startsWith(p + '/')))?.[0] || '';
+const summary = programs.map((p) => ({
+  prog: p.name,
+  cls: `${p.pkg}.${path.basename(p.file, '.java')}`,
+  file: p.file,
+  node: groupOf(p.file),
+  name: L.programs[p.name].label,
+  desc: L.programs[p.name].description,
+  status: status(p),
+  runs: p.runs,
+  via: p.runs.length ? '' : (callers(p)[0]?.name || ''),
+  viaRuns: p.runs.length ? [] : (callers(p)[0]?.runs || []),
+  golden: p.goldenSets,
+  paragraphs: p.paragraphs.length
+}));
+const count = (st) => summary.filter((x) => x.status === st).length;
+fs.writeFileSync(path.join(outDir, 'c2j-programs.json'), JSON.stringify({
+  project: L.project.name,
+  programs: summary,
+  counts: {
+    programs: summary.length, ok: count('원본 대조됨'), bad: count('불일치 기록 있음'), none: count('대조 전'),
+    datasets: dds.length, dataEdges: edges.filter((e) => e.kind === 'data').length, callEdges: edges.filter((e) => e.kind === 'call').length
+  }
+}, null, 2) + '\n');
 console.log(`make-map: 프로그램 ${programs.length}, 데이터셋 ${dds.length}, 선 ${edges.length}, 설명 ${Object.keys(descFiles).length}`);

@@ -13,10 +13,13 @@ FP=vendor/floorplan/skills/floorplan
 [ -f "$FP/scripts/build.mjs" ] || { echo "vendor/floorplan 이 없습니다. docs/java-map.md 의 받기 절차를 보세요." >&2; exit 2; }
 [ -d build/converter ] || ./scripts/build.sh
 
-OUT=out/java-map
-APP=$OUT/app
-META=$OUT/meta
-rm -rf "$OUT" && mkdir -p "$APP" "$META"
+# 새 지도는 옆 폴더에 만들고 모두 성공했을 때만 바꿔 넣는다 (실패하면 이전 지도가 그대로 남는다)
+OUT="${JAVA_MAP_OUT:-out/java-map}"
+NEW="$OUT.new"
+APP=$NEW/app
+META=$NEW/meta
+rm -rf "$NEW" && mkdir -p "$APP" "$META"
+echo "STEP 1/5 변환본 다시 만들기"
 
 CD=vendor/carddemo/app
 # 이름 | 원본 | 카피북 폴더 | Java 패키지 | 지도 저장소 안 위치
@@ -44,12 +47,14 @@ while IFS='|' read -r name src cpy pkg dir; do
   printf '%s\t%s\t%s\t%s\n' "$name" "$src" "$dir/src/${pkg//.//}/$cls" "$pkg" >> "$META/programs.tsv"
 done <<< "$PROGRAMS"
 
+echo "STEP 2/5 서버·화면·런타임 모으기"
 # 변환본을 부르는 서버·화면과 공용 런타임 (원본 그대로 복사)
 mkdir -p "$APP/signon/server/src" "$APP/signon/web" "$APP/runtime/src"
 cp -r samples/signon/server/src/main/java/. "$APP/signon/server/src/"
 cp samples/signon/web/* "$APP/signon/web/"
 cp -r runtime/src/main/java/. "$APP/runtime/src/"
 
+echo "STEP 3/5 동등성 기록 붙이기"
 # 동등성 검증 기록 (scripts/verify.sh 의 report.json). VERIFY_DIRS 로 다른 checkout 의 기록도 읽는다 (공백 구분)
 : > "$META/runs.tsv"
 for r in $(for v in ${VERIFY_DIRS:-out/verify}; do ls "$v"/*/*/report.json 2>/dev/null; done); do
@@ -62,6 +67,7 @@ done
 # Floorplan 은 git 이 아는 파일만 읽는다
 ( cd "$APP" && git init -q && git config core.autocrlf false && git add -A && git -c user.name=c2j -c user.email=c2j@localhost commit -qm "converted java" )
 
+echo "STEP 4/5 지도 빌드"
 export FLOORPLAN_UNATTENDED=1
 node harness/java-map/make-map.mjs "$APP" "$META" harness/java-map/labels.json
 node "$FP/scripts/scan.mjs" --unattended "$APP" > "$META/scan.txt"
@@ -74,8 +80,11 @@ for (const e of r.errors || []) console.log("  error: " + e);
 for (const w of r.warnings || []) console.log("  warning: " + w);
 if (!r.ok) process.exit(1);
 ' "$META/build.json"
-node --test harness/java-map/make-map.test.mjs > "$META/test.txt" 2>&1 || { cat "$META/test.txt"; exit 1; }
+echo "STEP 5/5 지도 점검"
+JAVA_MAP_DIR="$NEW" node --test harness/java-map/make-map.test.mjs > "$META/test.txt" 2>&1 || { cat "$META/test.txt"; exit 1; }
 grep -E "(pass|fail) [0-9]" "$META/test.txt" | tr "\n" " "; echo
+rm -rf "$OUT" && mv "$NEW" "$OUT"
+APP=$OUT/app
 echo "지도: $APP/floorplan/index.html"
 
 if [ "${1:-}" = "--serve" ]; then
