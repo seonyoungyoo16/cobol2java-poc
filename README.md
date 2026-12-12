@@ -27,14 +27,14 @@ COBOL 소스 + COPYBOOK
 | 서브프로그램 CBSTM03B | GO TO·마침표로 닫는 EVALUATE·프로그램 간 CALL 지원 후 변환 가능. CBSTM03A처럼 `CALL 'CBSTM03B'`를 부르는 드라이버(`harness/drivers/DRV03B.cbl`)를 원본·변환본 양쪽에서 실행해 SYSOUT 520줄·rc **바이트 일치** (파일 4개 OPEN·CLOSE, 교차참조 50건 순차 읽기, 고객·계좌 키 읽기 100건, 없는 키 23, 파일 끝 10, 거래 300건 순차 읽기, 모르는 DD·동작) |
 | 표(OCCURS)·CBACT01C | IBM 레퍼런스 규칙 12개를 표로 정리(`docs/spec/occurs.md`)하고 규칙별 GnuCOBOL 프로브 5개와 **바이트 일치**. CBACT01C(표·가변 길이 레코드·`CALL 'COBDATFT'`)를 원본과 실행 비교해 SYSOUT 752줄·rc·OUTFILE 50건·ARRYFILE 50건·VBRCFILE 36건 **모두 바이트 일치** |
 | 대조 실험 | CBACT04C 이자 계산을 반올림으로 바꾼 변환본, CBTRN01C 조회 실패 상태(`MOVE 4`)를 지운 변환본 모두 골든과 **불일치로 검출됨** |
-| 테스트 | JUnit 211개 통과 (COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·SSRANGE·컴파일 옵션·로그인 서비스 포함, 배치 보강 프로브 5개(RT-32~37)·인벤토리 막힘 유형·런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 검토 요청에 붙는 런타임 규칙·검증 기록·AI 게이트웨이), 화면 e2e 21개 |
+| 테스트 | JUnit 218개 통과 (COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·SSRANGE·컴파일 옵션·로그인 서비스 포함, 배치 보강 프로브 5개(RT-32~37)·인벤토리 막힘 유형·런타임 규칙·숫자가 아닌 바이트 처리·파서·생성기·같은 소스→같은 Java·5개 프로그램 골든 통합 12건·대조 실험 2개·GO TO 프로브·OCCURS 프로브 5개·가변 길이 레코드·프로그램 간 CALL·콘솔 서버 API·AI 검토 연동·AI 검토 요청에 붙는 런타임 규칙·검증 기록·AI 게이트웨이), 화면 e2e 21개 |
 | 전환 콘솔 (Paritas) | 인벤토리·코드 비교·동등성 검증 + 로그인·이관 승인(요청→검토→승인)·증적 보고서·감사 기록·AI 전송 정책 (`scripts/console.sh --seed-accounts` → http://127.0.0.1:8790, 통제 설계와 검증은 `docs/bank-governance.md`) |
 | 의존성 지도 | JCL·PROC·COBOL을 정적으로 읽어 Job → Step → 프로그램 → 카피북·데이터셋·DB2 테이블과 CALL(정적·동적 후보)·CICS LINK/XCTL을 잇고, 전환 웨이브(Leaf 우선)·카피북 영향·확인 필요 목록을 낸다. 콘솔 "의존성 지도" 화면과 Neo4j 내보내기(Cypher·LOAD CSV). CardDemo 전체: 노드 342·관계 762, Neo4j 5.26에 두 방식 모두 적재 확인 (`docs/spec/dependency-graph.md`) |
 | 한글 업무 설명 | 프로그램·Job별 업무 기능과 설명(`console/catalog.ko.tsv`)을 인벤토리·코드 비교·지도에 표시 |
 | 컴파일 옵션 프로필 | TRUNC·BINSIZE·DISPSIGN·ZWB·NUMPROC·ARITH·INIT·COLLATE·SSRANGE와 프리셋 `gnucobol`·`ibm` (`docs/spec/compile-options.md`). 오라클이 있는 값은 프로브로 GnuCOBOL과 바이트 비교, CardDemo 배치를 옵션 조합으로 다시 실행 비교 |
 | 로그인 서비스 (`samples/signon`) | 인증 서비스 AUTHSVC(COBOL, 잠금·비밀번호 만료·변경)와 배치 드라이버 SIGNBAT. 변환된 AUTHSVC를 부르는 웹 포털(`scripts/signon.sh`), SIGNBAT은 데이터셋 3개(basic·empty·lockout)와 옵션 조합으로 원본과 **바이트 일치** |
 | 공개 운영 코드 (`samples/taxe`) | 프랑스 재무부(DGFiP) 토지세 계산 COBOL([etalab/taxe-fonciere](https://github.com/etalab/taxe-fonciere), 포크를 `vendor/taxe-fonciere`에 받음, 이 저장소에는 넣지 않음). 6본 중 5본 변환 가능(COPY REPLACING·EXTERNAL·CALL ON EXCEPTION·다중 주제 EVALUATE 보강). 드라이버 TFBATCH → CTXTA3B/N → EFITA3B8/N8 → EFITAUX2 사슬에 요청 65건(정상 49, 오류 코드 경로 16)을 넣어 SYSOUT·응답 파일·rc **바이트 일치**. 원본 결함 1건 발견(아래) |
-| 은행 계산 규칙 (`samples/bankint`) | 수신·여신 이자 배치 INTCALC: **EBCDIC(IBM037) 원장** → 카피북 배치로 ASCII 변환(Python 독립 구현과 바이트 일치) → 원본·변환본 실행 비교 → 결과를 EBCDIC로 되돌려 비교·왕복. COMP-3 입출력, 사사오입·은행가 반올림(`ROUNDED MODE NEAREST-EVEN`)·절사, `ON SIZE ERROR`(잔액·한도 넘침, 0일 나누기). 데이터셋 boundary 16건·random 60건·empty 모두 SYSOUT·결과 파일·rc·EBCDIC **바이트 일치**, 반올림·SIZE ERROR 대조 실험 검출. 프로브 `RNDMODE`·`SIZEERR`·`PACKED` 일치. 구성 결정·라이선스·미검증: [docs/bank-numeric.md](docs/bank-numeric.md) |
+| 은행 계산 규칙 (`samples/bankint`) | 수신·여신 이자 배치 INTCALC: **EBCDIC(IBM037·한국어 IBM933) 원장** → 카피북 배치로 ASCII 변환(Python 독립 구현과 바이트 일치) → 원본·변환본 실행 비교 → 결과를 EBCDIC로 되돌려 비교·왕복. COMP-3 입출력, 사사오입·은행가 반올림(`ROUNDED MODE NEAREST-EVEN`)·절사, `ON SIZE ERROR`(잔액·한도 넘침, 0일 나누기). 데이터셋 boundary 16건·random 60건·empty·korean 10건(한글 이름, glibc iconv 기준표 8,479줄과 전수 비교) 모두 SYSOUT·결과 파일·rc·EBCDIC **바이트 일치**, 반올림·SIZE ERROR 대조 실험 검출. 프로브 `RNDMODE`·`SIZEERR`·`PACKED` 일치. 구성 결정·라이선스·미검증: [docs/bank-numeric.md](docs/bank-numeric.md) |
 | 인벤토리 | CardDemo 배치 12개 파싱 실패 0, 차단 구문 없는 프로그램 9개 → **9개 모두 실행 동등성 확인**. 나머지 3개는 막힘 유형으로 분류: CBSTM03A 플랫폼 종속, CBEXPORT·CBIMPORT 원본 결함 (근거: `docs/product/evidence/batch-classified.txt`, 실측: `docs/product/measurements.md`) |
 
 ### 읽기 전용 배치 4개 (2026-12-05)
@@ -123,7 +123,7 @@ java -cp build/converter c2j.conv.DepGraph --out out/graph \
 ./scripts/neo4j-check.sh
 
 # 4-3) 은행 계산 규칙 샘플: EBCDIC 원장 → 비교 → EBCDIC 결과 (docs/bank-numeric.md)
-./scripts/bankint.sh boundary   # random, empty
+./scripts/bankint.sh boundary   # random, empty, korean(IBM933)
 
 # 5) 변환만 하기
 java -cp build/converter c2j.conv.Main convert \

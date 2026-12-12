@@ -5,11 +5,17 @@ ASCII 기대본은 Java 변환 도구(c2j.rt.tools.CodePage)와 독립된 구현
   - 존드 항목: 니블 계산으로 직접 (EBCDIC 존 F/C/D, ASCII 는 GnuCOBOL -fsign=EBCDIC 오버펀치 문자)
   - COMP-3: 니블 계산으로 직접, 두 파일에 같은 바이트
 
-사용법: python samples/bankint/tools/make_data.py  (samples/bankint/datasets/<이름>/ 에 씀)
+한국어 원장(korean, IBM933 혼합 DBCS)은 Python 에 cp933 코덱이 없어 glibc iconv 로 EBCDIC 을 만든다 (컨테이너에서 실행):
+  docker run --rm -v "<저장소>:/proj" -w /proj c2j-gnucobol:3 python3 samples/bankint/tools/make_data.py korean
+  문자 항목: EBCDIC = iconv UTF-8 → IBM933 (SO/SI 포함) 뒤를 0x40, ASCII = cp949 뒤를 공백으로 채움
+
+사용법: python samples/bankint/tools/make_data.py [데이터셋 ...]  (samples/bankint/datasets/<이름>/ 에 씀)
   acctmast.ebc        EBCDIC 원장 (68바이트 고정 길이, 줄바꿈 없음)
   acctmast.expected   같은 레코드의 ASCII 기대본 (CodePage to-ascii 결과와 바이트 비교)
 """
 import random
+import subprocess
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -48,7 +54,17 @@ def zoned(value, digits, scale, signed):
     return bytes(ebc), bytes(asc)
 
 
+CODEPAGE = "cp037"
+
+
 def text(s, n):
+    if CODEPAGE == "ibm933":
+        ebc = subprocess.run(["iconv", "-f", "UTF-8", "-t", "IBM933"], input=s.encode("utf-8"),
+                             capture_output=True, check=True).stdout
+        asc = s.encode("cp949")
+        if len(ebc) > n or len(asc) > n:
+            raise ValueError(f"{s!r} does not fit {n} bytes (IBM933 {len(ebc)}, CP949 {len(asc)})")
+        return ebc.ljust(n, b"\x40"), asc.ljust(n, b" ")
     s = s.ljust(n)[:n]
     return s.encode("cp037"), s.encode("latin-1")
 
@@ -113,6 +129,23 @@ def random_records(seed, n):
     return out
 
 
+def korean_records():
+    """한글·영문 섞인 이름, KS X 1001 기호(가운뎃점·물결), 한자, 전각 공백. 금액 규칙은 boundary 와 같은 경계."""
+    r = []
+    add = lambda *a, **k: r.append(record(*a, **k))
+    add("330000000001", "김민수", "SV", "1234.50", "1.000000", 365, "0")
+    add("330000000002", "이지영 LEE", "SV", "1235.50", "1.000000", 365, "0")
+    add("330000000003", "(주)한빛·상사", "LN", "-1234.50", "1.000000", 365, "1.50")
+    add("330000000004", "박서연～최", "TD", "100000000.00", "3.400000", 365, "0")
+    add("330000000005", "金哲洙", "SV", "123456.78", "2.000000", 180, "0", rate_sign=0xF)
+    add("330000000006", "정　하은", "SV", "5000.00", "1.500000", 30, "-500.00")   # 전각 공백 U+3000
+    add("330000000007", "KANG 강도윤", "SV", "1000000.00", "2.500000", 0, "0")
+    add("330000000008", "윤수아", "LN", "-50000000.00", "5.250000", 31, "12000.00", status="D")
+    add("330000000009", "누리상사 본점", "SV", "9999999999990.00", "0.100000", 365, "-99999.99")
+    add("330000000010", "ABC", "SV", "0.50", "1.000000", 365, "0")
+    return r
+
+
 def write(name, recs):
     d = ROOT / name
     d.mkdir(parents=True, exist_ok=True)
@@ -122,6 +155,14 @@ def write(name, recs):
 
 
 if __name__ == "__main__":
-    write("boundary", boundary_records())
-    write("random", random_records(20261212, 60))
-    write("empty", [])
+    want = sys.argv[1:] or ["boundary", "random", "empty"]
+    if "boundary" in want:
+        write("boundary", boundary_records())
+    if "random" in want:
+        write("random", random_records(20261212, 60))
+    if "empty" in want:
+        write("empty", [])
+    if "korean" in want:
+        CODEPAGE = "ibm933"
+        write("korean", korean_records())
+        (ROOT / "korean" / "codepage").write_text("IBM933 MS949\n")

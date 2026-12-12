@@ -27,7 +27,14 @@ import java.util.List;
  * 문자 변환은 코드 페이지의 디코드 표(EBCDIC 바이트 → 문자)와 그 역표만 쓴다. JDK IBM037 인코더는 LF(U+000A)를
  * EBCDIC NL(0x15)로 보내 0x25 가 왕복 뒤 0x15 로 바뀌므로 인코더를 쓰지 않는다 (CodePageTest).
  *
- * <p>사용법: {@code java c2j.rt.tools.CodePage to-ascii|to-ebcdic <layout.tsv> <입력> <출력> [코드페이지]}</p>
+ * <p>혼합 코드 페이지(IBM933 한국어: 한 바이트 문자 + SO(0x0E) … 두 바이트 문자 … SI(0x0F), RT-47): 문자 항목을 항목마다
+ * 한 바이트 상태에서 시작해 읽고, ASCII 쪽 코드 페이지(기본 MS949)로 바꾼다. SO·SI 가 빠지면서 짧아진 만큼 뒤를 공백으로 채운다.
+ * 거꾸로는 SO·SI 가 붙어 길어지므로, 뒤 공백을 줄여도 항목에 들어가지 않으면 자르지 않고 보고한다. SO 로 열고 SI 로 닫지 않은
+ * 항목도 보고한다. JDK x-IBM933 은 KS X 1001 기호 6자를 glibc·KS X 1001 표준과 다른 유니코드로 읽어(가운뎃점 → U+30FB 등)
+ * MS949 로 바꿀 수 없으므로 표준 쪽으로 고쳐 쓴다 (CodePageTest 가 glibc iconv 표 8,479줄과 비교).</p>
+ *
+ * <p>사용법: {@code java c2j.rt.tools.CodePage to-ascii|to-ebcdic <layout.tsv> <입력> <출력> [코드페이지 [ASCII쪽 코드페이지]]}
+ * 기본은 IBM037 ↔ ISO-8859-1, IBM933 이면 ASCII 쪽 기본은 MS949.</p>
  */
 public final class CodePage {
     /** 레이아웃 한 줄. */
@@ -51,11 +58,13 @@ public final class CodePage {
         }
         List<Field> layout = readLayout(Path.of(args[1]));
         Charset cs = Charset.forName(args.length > 4 ? args[4] : "IBM037");
+        Charset host = args.length > 5 ? Charset.forName(args[5]) : defaultHost(cs);
         byte[] in = Files.readAllBytes(Path.of(args[2]));
         byte[] out = new byte[in.length];
-        Result r = convert(args[0].equals("to-ascii"), layout, cs, in, out);
+        Result r = convert(args[0].equals("to-ascii"), layout, cs, host, in, out);
         Files.write(Path.of(args[3]), out);
-        System.out.println(args[0] + " " + cs.name() + ": " + r.records() + " records, " + layout.size() + " fields, "
+        System.out.println(args[0] + " " + cs.name() + " <-> " + host.name() + ": " + r.records() + " records, "
+                + layout.size() + " fields, "
                 + r.issues().size() + " issues");
         r.issues().stream().limit(20).forEach(s -> System.out.println("  " + s));
         System.exit(r.issues().isEmpty() ? 0 : 3);
@@ -77,8 +86,27 @@ public final class CodePage {
         return layout.stream().mapToInt(f -> f.offset() + f.length()).max().orElse(0);
     }
 
+    /** 혼합(한 바이트 + SO/SI 두 바이트) 코드 페이지인가. */
+    public static boolean isMixed(Charset cs) {
+        return cs.newEncoder().maxBytesPerChar() > 1;
+    }
+
+    /** ASCII 쪽 기본 코드 페이지: 혼합이면 MS949(CP949), 아니면 ISO-8859-1. */
+    public static Charset defaultHost(Charset cs) {
+        return isMixed(cs) ? Charset.forName("x-windows-949") : StandardCharsets.ISO_8859_1;
+    }
+
     /** in 을 out(같은 길이)으로 바꾼다. toAscii=false 면 ASCII → EBCDIC. */
     public static Result convert(boolean toAscii, List<Field> layout, Charset cs, byte[] in, byte[] out) {
+        return convert(toAscii, layout, cs, defaultHost(cs), in, out);
+    }
+
+    /** host: ASCII 쪽 문자 코드 페이지. 한 바이트 코드 페이지는 ISO-8859-1 만 받는다. */
+    public static Result convert(boolean toAscii, List<Field> layout, Charset cs, Charset host, byte[] in, byte[] out) {
+        boolean mixed = isMixed(cs);
+        if (!mixed && !host.equals(StandardCharsets.ISO_8859_1)) {
+            throw new IllegalArgumentException("single-byte " + cs.name() + " converts only to ISO-8859-1");
+        }
         int len = recordLength(layout);
         if (len == 0 || in.length % len != 0) {
             throw new IllegalArgumentException("file size " + in.length + " is not a multiple of record length " + len);
@@ -93,7 +121,13 @@ public final class CodePage {
             for (Field f : layout) {
                 int at = r * len + f.offset();
                 switch (f.kind()) {
-                    case 'X' -> text(toAscii, dec, enc, in, out, at, f.length(), r, f, issues);
+                    case 'X' -> {
+                        if (mixed) {
+                            mixedText(toAscii, cs, host, in, out, at, r, f, issues);
+                        } else {
+                            text(toAscii, dec, enc, in, out, at, f.length(), r, f, issues);
+                        }
+                    }
                     case 'Z' -> zoned(toAscii, in, out, at, f, r, issues, dec, enc);
                     case 'P' -> packed(in, at, f, r, issues);
                     case 'B' -> {
@@ -165,6 +199,106 @@ public final class CodePage {
     private static Integer one(boolean toAscii, int[] dec, int[] enc, byte b) {
         int v = (toAscii ? dec : enc)[b & 0xFF];
         return v < 0 ? null : v;
+    }
+
+    // ---------------------------------------------------------------- 혼합 코드 페이지 (RT-47)
+
+    /** JDK x-IBM933 이 읽는 유니코드 → glibc iconv·KS X 1001 표준 유니코드. 쓸 때는 거꾸로. */
+    private static final String[][] IBM933_FIX = {
+        {"\u30FB", "\u00B7"}, // 0x4143 가운뎃점
+        {"\u2010", "\u00AD"}, // 0x4148 붙임표
+        {"\u2014", "\u2015"}, // 0x4149 가로줄
+        {"\u301C", "\u223C"}, // 0x42A1 물결
+        {"\u02DC", "\uFF5E"}, // 0x4954 전각 물결
+        {"\u25C9", "\u2299"}, // 0x496F 원 안의 점
+    };
+
+    private static boolean fixesApply(Charset cs) {
+        return cs.name().equals("x-IBM933");
+    }
+
+    /** 혼합 코드 페이지 바이트(항목 하나, 한 바이트 상태에서 시작) → 문자열. SO/SI 짝이 안 맞거나 읽을 수 없으면 예외. */
+    public static String decodeMixed(byte[] b, int off, int len, Charset cs) throws CharacterCodingException {
+        boolean dbcs = false;
+        for (int i = off; i < off + len; i++) {
+            if (b[i] == 0x0E) {
+                if (dbcs) {
+                    throw new CharacterCodingException();
+                }
+                dbcs = true;
+            } else if (b[i] == 0x0F) {
+                if (!dbcs) {
+                    throw new CharacterCodingException();
+                }
+                dbcs = false;
+            } else if (dbcs) {
+                i++; // 두 바이트 문자: 둘째 바이트가 0x0E·0x0F 여도 문자 바이트다
+                if (i >= off + len) {
+                    throw new CharacterCodingException();
+                }
+            }
+        }
+        if (dbcs) {
+            throw new CharacterCodingException(); // SO 로 열고 SI 로 닫지 않음
+        }
+        String s = strict(cs).decode(ByteBuffer.wrap(b, off, len)).toString();
+        if (fixesApply(cs)) {
+            for (String[] f : IBM933_FIX) {
+                s = s.replace(f[0], f[1]);
+            }
+        }
+        return s;
+    }
+
+    /** 문자열 → 혼합 코드 페이지 바이트 (SO/SI 포함). */
+    public static byte[] encodeMixed(String s, Charset cs) throws CharacterCodingException {
+        if (fixesApply(cs)) {
+            for (String[] f : IBM933_FIX) {
+                s = s.replace(f[1], f[0]);
+            }
+        }
+        return bytes(strictEnc(cs).encode(CharBuffer.wrap(s)));
+    }
+
+    private static CharsetDecoder strict(Charset cs) {
+        return cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+    }
+
+    private static java.nio.charset.CharsetEncoder strictEnc(Charset cs) {
+        return cs.newEncoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+    }
+
+    private static byte[] bytes(ByteBuffer bb) {
+        byte[] x = new byte[bb.remaining()];
+        bb.get(x);
+        return x;
+    }
+
+    private static void mixedText(boolean toAscii, Charset cs, Charset host, byte[] in, byte[] out, int at, int rec,
+                                  Field f, List<String> issues) {
+        int n = f.length();
+        byte[] conv;
+        try {
+            if (toAscii) {
+                conv = bytes(strictEnc(host).encode(CharBuffer.wrap(decodeMixed(in, at, n, cs))));
+            } else {
+                String s = strict(host).decode(ByteBuffer.wrap(in, at, n)).toString();
+                conv = encodeMixed(s, cs);
+                if (conv.length > n) {
+                    conv = encodeMixed(s.stripTrailing(), cs); // SO/SI 가 붙어 길어진 만큼 뒤 공백을 줄여 본다
+                }
+            }
+        } catch (CharacterCodingException e) {
+            issues.add(where(rec, f, in, at, n) + (toAscii ? " is not valid " + cs.name() + " (SO/SI or code)"
+                    : " is not valid " + host.name() + " or has no " + cs.name() + " mapping"));
+            return;
+        }
+        if (conv.length > n) {
+            issues.add(where(rec, f, in, at, n) + " needs " + conv.length + " bytes (" + n + " available)");
+            return;
+        }
+        System.arraycopy(conv, 0, out, at, conv.length);
+        java.util.Arrays.fill(out, at + conv.length, at + n, toAscii ? (byte) 0x20 : (byte) 0x40);
     }
 
     private static void zoned(boolean toAscii, byte[] in, byte[] out, int at, Field f, int rec, List<String> issues,

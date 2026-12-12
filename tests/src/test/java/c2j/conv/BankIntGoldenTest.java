@@ -55,9 +55,23 @@ class BankIntGoldenTest {
         return CodePage.readLayout(dir.resolve(assign + ".layout.tsv"));
     }
 
+    /** 데이터셋의 EBCDIC 코드 페이지: codepage 파일(예: "IBM933 MS949")이 없으면 IBM037. */
+    static Charset[] codepage(Path ds) throws Exception {
+        Path f = ds.resolve("codepage");
+        if (!Files.exists(f)) {
+            return new Charset[]{IBM037, StandardCharsets.ISO_8859_1};
+        }
+        String[] c = Files.readString(f).trim().split("\\s+");
+        return new Charset[]{Charset.forName(c[0]), Charset.forName(c[1])};
+    }
+
     static byte[] convert(boolean toAscii, List<CodePage.Field> layout, byte[] in) {
+        return convert(toAscii, layout, new Charset[]{IBM037, StandardCharsets.ISO_8859_1}, in);
+    }
+
+    static byte[] convert(boolean toAscii, List<CodePage.Field> layout, Charset[] cp, byte[] in) {
         byte[] out = new byte[in.length];
-        CodePage.Result r = CodePage.convert(toAscii, layout, IBM037, in, out);
+        CodePage.Result r = CodePage.convert(toAscii, layout, cp[0], cp[1], in, out);
         assertEquals(List.of(), r.issues());
         return out;
     }
@@ -90,13 +104,17 @@ class BankIntGoldenTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"boundary", "random", "empty"})
+    @ValueSource(strings = {"boundary", "random", "empty", "korean"})
     void ebcdicLedgerToJavaReproducesOriginalCobolByteForByte(String dataset) throws Exception {
         Path ds = APP.resolve("datasets").resolve(dataset);
         Path g = GOLDEN.resolve(dataset);
-        // 1) EBCDIC → ASCII 가 독립 구현(Python 코덱·니블 계산) 기대본과 같다
-        byte[] ascii = convert(true, layout("ACCTMAST"), Files.readAllBytes(ds.resolve("acctmast.ebc")));
+        Charset[] cp = codepage(ds);
+        // 1) EBCDIC → ASCII 가 독립 구현(Python 코덱·니블 계산, 한국어는 glibc iconv) 기대본과 같고, 되돌리면 원래 원장이다
+        byte[] ledger = Files.readAllBytes(ds.resolve("acctmast.ebc"));
+        List<CodePage.Field> al = layout("ACCTMAST");
+        byte[] ascii = convert(true, al, cp, ledger);
         assertArrayEquals(Files.readAllBytes(ds.resolve("acctmast.expected")), ascii, "EBCDIC → ASCII differs");
+        assertArrayEquals(ledger, convert(false, al, cp, ascii), "ledger round trip differs");
         // 2) 변환 Java 의 SYSOUT·결과 파일·rc 가 원본 COBOL 과 같다
         byte[][] got = run(convertedSource(), ascii);
         assertArrayEquals(Files.readAllBytes(g.resolve("SYSOUT.txt")), got[0], "SYSOUT differs");
@@ -104,9 +122,9 @@ class BankIntGoldenTest {
         assertEquals(Files.readString(g.resolve("rc.txt")).trim(), new String(got[2], StandardCharsets.US_ASCII));
         // 3) 결과를 EBCDIC 로 바꾸면 원본 결과의 EBCDIC 본과 같고, 다시 ASCII 로 되돌리면 원래 바이트
         List<CodePage.Field> rl = layout("INTRSLT");
-        byte[] ebc = convert(false, rl, got[1]);
+        byte[] ebc = convert(false, rl, cp, got[1]);
         assertArrayEquals(Files.readAllBytes(g.resolve("intrslt.ebc")), ebc, "EBCDIC result differs");
-        assertArrayEquals(got[1], convert(true, rl, ebc), "round trip differs");
+        assertArrayEquals(got[1], convert(true, rl, cp, ebc), "round trip differs");
     }
 
     /** 대조 실험: 은행가 반올림(NEAREST-EVEN)을 사사오입으로 바꾼 변환본은 골든과 달라야 한다. */

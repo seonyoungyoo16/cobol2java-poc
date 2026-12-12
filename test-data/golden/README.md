@@ -27,6 +27,7 @@ Docker 없이 도는 JUnit 통합 테스트(`Cbact04cGoldenTest`)가 변환된 J
 그 결과를 IBM037로 바꾼 `intrslt.ebc`다. 입력은 `samples/bankint/datasets/<데이터셋>/acctmast.ebc`(EBCDIC 원장)이다. `BankIntGoldenTest`가 비교한다.
 `probes/arith/`는 `scripts/probe.sh arith`(ROUNDED MODE·ON SIZE ERROR·COMP-3)의 출력이고 `ArithProbeTest`가 비교한다.
 `../codepage/ibm037-glibc-iconv.latin1`은 0x00~0xFF를 glibc `iconv -f IBM037 -t ISO-8859-1`로 바꾼 256바이트(`CodePageTest`).
+`../codepage/ibm933-glibc.tsv`는 glibc iconv로 만든 IBM933 기준표(`harness/codepage/make_ibm933_table.py`, `CodePageTest`). `INTCALC/korean`의 입력은 IBM933 원장이고 ASCII 쪽은 MS949다.
 
 ## 구문 프로브
 

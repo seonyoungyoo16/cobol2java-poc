@@ -17,14 +17,17 @@ DS="$1"
 APP=samples/bankint
 SRC="$APP/datasets/$DS"
 W="out/bankint/$DS"
+# 데이터셋 폴더의 codepage 파일: "<EBCDIC 코드페이지> <ASCII 쪽 코드페이지>" (예: IBM933 MS949). 없으면 IBM037 ↔ ISO-8859-1
 CP=IBM037
+HOST=ISO-8859-1
+[ -f "$SRC/codepage" ] && read -r CP HOST < "$SRC/codepage"
 rm -rf "$W"
 mkdir -p "$W/input"
 
-echo "== [EBCDIC 1/2] 레이아웃 추출과 원장 변환 ($CP → ASCII)"
+echo "== [EBCDIC 1/2] 레이아웃 추출과 원장 변환 ($CP → $HOST)"
 java -cp build/converter c2j.conv.Main layout --src "$APP/cbl/INTCALC.cbl" --copy "$APP/cpy" --out "$W/layout"
 set +e
-java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$W/layout/ACCTMAST.layout.tsv" "$SRC/acctmast.ebc" "$W/input/acctmast.dat" "$CP" \
+java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$W/layout/ACCTMAST.layout.tsv" "$SRC/acctmast.ebc" "$W/input/acctmast.dat" "$CP" "$HOST" \
   | tee "$W/to-ascii.log"
 rc=${PIPESTATUS[0]}
 set -e
@@ -32,6 +35,10 @@ set -e
 if cmp -s "$W/input/acctmast.dat" "$SRC/acctmast.expected"; then IN_SAME=일치; else IN_SAME=불일치; fi
 echo "독립 기대본과 비교: $IN_SAME"
 [ "$IN_SAME" = 일치 ] || exit 4
+# 원장을 다시 EBCDIC 로: 한글 항목은 SO/SI 를 되살려 원래 바이트가 되어야 한다
+java -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$W/layout/ACCTMAST.layout.tsv" "$W/input/acctmast.dat" "$W/acctmast.back.ebc" "$CP" "$HOST" > "$W/ledger-back.log"
+cmp -s "$W/acctmast.back.ebc" "$SRC/acctmast.ebc" && LEDGER_BACK=일치 || LEDGER_BACK=불일치
+echo "원장 왕복(ASCII → $CP): $LEDGER_BACK"
 
 APP="$APP" ./scripts/verify.sh INTCALC "$DS" "$W/input"
 V="out/verify/INTCALC/$DS"
@@ -39,22 +46,23 @@ V="out/verify/INTCALC/$DS"
 echo "== [EBCDIC 2/2] 결과 파일 ASCII → $CP 와 되돌림"
 L="$W/layout/INTRSLT.layout.tsv"
 for side in cobol java; do
-  java -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$L" "$V/$side/INTRSLT.dat" "$W/intrslt-$side.ebc" "$CP" > "$W/to-ebcdic-$side.log"
-  java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$L" "$W/intrslt-$side.ebc" "$W/intrslt-$side.back" "$CP" > "$W/back-$side.log"
+  java -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$L" "$V/$side/INTRSLT.dat" "$W/intrslt-$side.ebc" "$CP" "$HOST" > "$W/to-ebcdic-$side.log"
+  java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$L" "$W/intrslt-$side.ebc" "$W/intrslt-$side.back" "$CP" "$HOST" > "$W/back-$side.log"
 done
 cmp -s "$W/intrslt-cobol.ebc" "$W/intrslt-java.ebc" && OUT_SAME=일치 || OUT_SAME=불일치
 cmp -s "$W/intrslt-java.back" "$V/java/INTRSLT.dat" && BACK_SAME=일치 || BACK_SAME=불일치
 recs=$(( $(wc -c < "$SRC/acctmast.ebc") / 68 ))
 {
   echo
-  echo "## EBCDIC 단계 ($CP)"
+  echo "## EBCDIC 단계 ($CP ↔ $HOST)"
   echo
   echo "| 단계 | 결과 |"
   echo "|---|---|"
-  echo "| 원장 $recs건 EBCDIC → ASCII (카피북 배치: 문자 $CP, 존드 오버펀치, COMP-3 그대로) | 규칙 위반 0, 독립 기대본(Python)과 바이트 $IN_SAME |"
+  echo "| 원장 $recs건 EBCDIC → ASCII (카피북 배치: 문자 $CP → $HOST, 존드 오버펀치, COMP-3 그대로) | 규칙 위반 0, 독립 기대본(Python·glibc iconv)과 바이트 $IN_SAME |"
+  echo "| 원장을 다시 ASCII → $CP (문자 항목 SO/SI 복원) | 원래 EBCDIC 원장과 바이트 $LEDGER_BACK |"
   echo "| 결과 파일 ASCII → EBCDIC: 원본 COBOL 결과 vs 변환 Java 결과 | 바이트 $OUT_SAME |"
   echo "| EBCDIC 결과를 다시 ASCII 로 (왕복) | 원래 결과와 바이트 $BACK_SAME |"
 } >> "$V/report.md"
 echo "EBCDIC 결과 비교: $OUT_SAME, 왕복: $BACK_SAME"
 echo "보고서: $V/report.md"
-[ "$OUT_SAME" = 일치 ] && [ "$BACK_SAME" = 일치 ] && grep -q "결과: \*\*일치\*\*" "$V/report.md"
+[ "$OUT_SAME" = 일치 ] && [ "$BACK_SAME" = 일치 ] && [ "$LEDGER_BACK" = 일치 ] && grep -q "결과: \*\*일치\*\*" "$V/report.md"
