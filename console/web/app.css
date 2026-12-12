@@ -469,15 +469,58 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .prog-desc { max-width: 90ch; margin: 2px 0 8px; }
 .prog-desc .origin { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; }
 
-/* ---------- Java 지도 (javamap.js) ---------- */
-.jm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (min-width: 1700px) { .jm-grid { grid-template-columns: minmax(0, 1fr) 440px; } }
+/* ---------- Java 지도 (javamap.js): 왼쪽 찾기·목록 | 오른쪽 Floorplan 지도 ---------- */
+.jm-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 16px; margin-bottom: 16px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg); font-size: 13px; color: var(--text-2); }
+.jm-strip .stat { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.jm-strip .stat b { color: var(--text); font-size: 15px; font-weight: 600; }
+.jm-strip .stat.ok b { color: var(--ok); }
+.jm-strip button.stat { border: 1px solid var(--err-border); background: var(--err-bg); color: var(--err); border-radius: 999px; padding: 3px 10px; cursor: pointer; font: inherit; }
+.jm-strip button.stat b { color: var(--err); }
+.jm-strip button.stat:hover { border-color: var(--err); }
+.jm-strip .sp { flex: 1; }
+.jm-strip .built { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.linkbtn { border: 0; background: none; color: var(--primary); cursor: pointer; padding: 0; font: inherit; font-size: 12px; }
+.linkbtn[disabled] { color: var(--text-3); cursor: default; }
 
-.jm-map { display: flex; flex-direction: column; overflow: hidden; }
-.jm-frame { position: relative; height: calc(100vh - 290px); min-height: 520px; background: #fbfbfc; border-top: 1px solid var(--line-soft); }
+.jm-layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 1800px) { .jm-layout { grid-template-columns: 360px minmax(0, 1fr); } }
+.jm-side { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100vh - 32px); overflow: hidden; }
+.jm-tools { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+.jm-seg { display: flex; padding: 2px; background: var(--mute-bg); border-radius: var(--r); }
+.jm-seg button { flex: 1; height: 28px; border: 0; background: transparent; border-radius: calc(var(--r) - 2px); cursor: pointer; font: inherit; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.jm-seg button[aria-selected="true"] { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.jm-seg .n { margin-left: 4px; color: var(--text-3); font-weight: 400; }
+.jm-seg .n.err { color: var(--err); font-weight: 600; }
+.jm-rows { overflow: auto; padding: 4px 0 8px; flex: 1; min-height: 0; }
+.jm-group { margin: 0; padding: 10px 16px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); display: flex; justify-content: space-between; }
+.jm-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 8px 16px; border: 0; border-left: 3px solid transparent; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.jm-row:hover { background: #f7f9fd; }
+.jm-row[aria-current="true"] { background: var(--primary-bg); border-left-color: var(--primary); }
+.jm-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.jm-row .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jm-row .pg { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
+.jm-dot { width: 10px; height: 10px; border-radius: 50%; justify-self: center; }
+.jm-dot.ok { background: var(--ok); }
+.jm-dot.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-bg); }
+.jm-dot.mute { background: #c4c7cc; }
+.jm-none { padding: 24px 16px; color: var(--text-3); font-size: 13px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+.jm-map { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.jm-mhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
+.jm-mtitle { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jm-mtitle h2 { margin: 0; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jm-mtitle .hint { font-size: 12px; }
+.jm-mactions { display: flex; gap: 6px; flex-wrap: wrap; }
+.jm-back { display: none; }
+.jm-diff { display: flex; gap: 8px; margin: 0 16px 10px; padding: 8px 12px; border: 1px solid var(--err-border); background: var(--err-bg); border-radius: var(--r); font-size: 13px; color: var(--text-2); }
+.jm-diff > .i { width: 16px; height: 16px; color: var(--err); flex: none; margin-top: 2px; }
+.jm-diff b { color: var(--err); font-weight: 600; }
+.jm-diff dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 6px 0 0; }
+.jm-diff dt { color: var(--text-3); font-size: 12px; }
+.jm-diff dd { margin: 0; white-space: pre-wrap; word-break: break-all; color: var(--text); }
+.jm-via { margin: 0 16px 10px; font-size: 12.5px; color: var(--text-2); }
+.jm-frame { position: relative; height: calc(100vh - 250px); min-height: 520px; background: #fbfbfc; border-top: 1px solid var(--line-soft); }
 .jm-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-@media (max-width: 1699px) { .jm-frame { height: 66vh; min-height: 460px; } }
-@media (max-width: 480px) { .jm-frame { height: 56vh; min-height: 360px; } }
 .jm-frame .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fbfbfc; }
 .jm-frame .empty p { max-width: 46ch; }
 
@@ -490,24 +533,19 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .jm-steps li.now::before { background: var(--primary); animation: jm-pulse 1s ease-in-out infinite; }
 @keyframes jm-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .jm-steps li.now::before { animation: none; } }
-
-
-.jm-list { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 340px); min-height: 360px; overflow: auto; }
-@media (max-width: 1699px) {
-  .jm-list { max-height: none; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
-  .jm-row { border-right: 1px solid var(--line-soft); }
-}
-@media (max-width: 480px) { .jm-list { grid-template-columns: minmax(0, 1fr); } }
-.jm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
-.jm-row:hover { background: var(--head); }
-.jm-row[aria-current="true"] { background: var(--primary-bg); box-shadow: inset 3px 0 0 var(--primary); }
-.jm-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.jm-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jm-name .mono { font-weight: 500; color: var(--text-2); margin-left: 6px; font-size: 12px; }
-.jm-meta { grid-column: 1 / -1; color: var(--text-3); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
-.jm-desc { grid-column: 1 / -1; color: var(--text-2); font-size: 13px; line-height: 1.5; }
-.jm-actions { grid-column: 1 / -1; display: none; gap: 6px; margin-top: 6px; }
-.jm-row[aria-current="true"] .jm-actions { display: flex; }
-.jm-bad { color: var(--err); }
-.jm-src { display: flex; gap: 8px; align-items: center; color: var(--text-3); font-size: 12px; }
 .jm-note { color: var(--text-3); font-size: 12px; }
+
+/* 좁은 화면: 목록 → 지도 한 장씩 */
+@media (max-width: 1023px) {
+  .jm-layout { grid-template-columns: minmax(0, 1fr); }
+  .jm-side { position: static; max-height: none; }
+  .jm-layout[data-view="list"] .jm-map { display: none; }
+  .jm-layout[data-view="map"] .jm-side { display: none; }
+  .jm-back { display: inline-flex; }
+  .jm-frame { height: 70vh; min-height: 420px; }
+}
+@media (max-width: 640px) {
+  .jm-strip { gap: 6px 14px; padding: 10px 12px; }
+  .jm-strip .sp { display: none; }
+  .jm-frame { height: 64vh; min-height: 360px; }
+}
