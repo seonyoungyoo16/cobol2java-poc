@@ -133,6 +133,7 @@
     [/^#\/programs\/?$/, 'code', [], 'programs'],
     [/^#\/programs\/([A-Za-z0-9_-]+)$/, 'code', ['id'], 'programs'],
     [/^#\/runs\/?$/, 'runs', [], 'runs'],
+    [/^#\/javamap\/?$/, 'javamap', [], 'javamap'],
     [/^#\/runs\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/, 'run', ['program', 'dataset'], 'runs'],
     [/^#\/approvals\/?$/, 'approvals', [], 'approvals'],
     [/^#\/approvals\/([A-Za-z0-9_-]+)$/, 'approval', ['id'], 'approvals'],

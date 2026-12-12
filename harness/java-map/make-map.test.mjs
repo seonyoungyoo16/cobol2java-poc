@@ -1,4 +1,4 @@
-// node --test harness/java-map/make-map.test.mjs   (먼저 scripts/java-map.sh 로 out/java-map 을 만든다)
+// node --test harness/java-map/make-map.test.mjs   (먼저 scripts/java-map.sh 로 out/java-map 을 만든다, 다른 폴더는 JAVA_MAP_DIR)
 // 지도가 변환기 사실과 맞는지, 이름표가 빠지면 실패하는지, 외부 주소를 부르지 않는지 확인한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const APP = 'out/java-map/app';
-const META = 'out/java-map/meta';
+const DIR = process.env.JAVA_MAP_DIR || 'out/java-map';
+const APP = path.join(DIR, 'app');
+const META = path.join(DIR, 'meta');
 const LABELS = 'harness/java-map/labels.json';
 const ready = fs.existsSync(path.join(META, 'build.json'));
 const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -66,6 +67,20 @@ test('이름표가 없는 데이터셋이 있으면 지도를 만들지 않는�
   assert.equal(r.status, 1);
   assert.match(r.stderr, /USRSEC/);
   assert.equal(fs.existsSync(path.join(app, 'floorplan/architecture.json')), false);
+});
+
+test('콘솔용 프로그램 요약이 지도 메모와 같다', { skip: !ready && 'scripts/java-map.sh 먼저' }, () => {
+  const a = read(path.join(APP, 'floorplan/architecture.json'));
+  const s = read(path.join(APP, 'floorplan/c2j-programs.json'));
+  assert.equal(s.programs.length, a.annotations.length);
+  for (const p of s.programs) {
+    const n = a.annotations.find((x) => x.path === p.file);
+    assert.equal(n.tags[0], p.status, p.prog);
+    for (const r of p.runs) assert.match(n.note, new RegExp(r.dataset));
+  }
+  assert.equal(s.counts.datasets, a.nodes.filter((x) => x.id.startsWith('ds.')).length);
+  assert.equal(s.counts.dataEdges, a.edges.filter((e) => e.kind === 'data').length);
+  assert.equal(s.counts.ok + s.counts.bad + s.counts.none, s.programs.length);
 });
 
 test('같은 입력이면 같은 지도 파일이 나온다', { skip: !ready && 'scripts/java-map.sh 먼저' }, () => {
