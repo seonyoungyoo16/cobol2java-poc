@@ -2,3 +2,4 @@ build/
 out/
 .claude/
 vendor/taxe-fonciere/
+vendor/floorplan/
