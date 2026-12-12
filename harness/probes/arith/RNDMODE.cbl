@@ -1,0 +1,77 @@
+      * ROUNDED MODE 7종 실측 (RT-43). 0.5 경계, 0.5 미만·초과, 음수, COMP-3·BINARY 받는 항목,
+      * 나눗셈처럼 소수 자리가 무한한 값의 반올림.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. RNDMODE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 V   PIC S9(3)V9(3).
+       01 R   PIC S9(3)V9.
+       01 P   PIC S9(3)V9 COMP-3.
+       01 B   PIC S9(3)V9 COMP.
+       01 U   PIC 9(3)V9.
+       01 Q   PIC S9(5)V99.
+       01 I   PIC 99.
+       01 VALS.
+          05 FILLER PIC S9(3)V9(3) VALUE  1.250.
+          05 FILLER PIC S9(3)V9(3) VALUE  1.350.
+          05 FILLER PIC S9(3)V9(3) VALUE -1.250.
+          05 FILLER PIC S9(3)V9(3) VALUE -1.350.
+          05 FILLER PIC S9(3)V9(3) VALUE  1.251.
+          05 FILLER PIC S9(3)V9(3) VALUE -1.249.
+          05 FILLER PIC S9(3)V9(3) VALUE  0.050.
+          05 FILLER PIC S9(3)V9(3) VALUE -0.050.
+          05 FILLER PIC S9(3)V9(3) VALUE  2.000.
+          05 FILLER PIC S9(3)V9(3) VALUE 999.950.
+       01 VTG REDEFINES VALS.
+          05 VT PIC S9(3)V9(3) OCCURS 10.
+       PROCEDURE DIVISION.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 10
+             MOVE VT(I) TO V
+             DISPLAY "V=" V
+             COMPUTE R ROUNDED = V
+             DISPLAY " DEF " R
+             COMPUTE R ROUNDED MODE IS NEAREST-EVEN = V
+             DISPLAY " NE  " R
+             COMPUTE R ROUNDED MODE NEAREST-AWAY-FROM-ZERO = V
+             DISPLAY " NAZ " R
+             COMPUTE R ROUNDED MODE NEAREST-TOWARD-ZERO = V
+             DISPLAY " NTZ " R
+             COMPUTE R ROUNDED MODE AWAY-FROM-ZERO = V
+             DISPLAY " AFZ " R
+             COMPUTE R ROUNDED MODE TOWARD-GREATER = V
+             DISPLAY " TG  " R
+             COMPUTE R ROUNDED MODE TOWARD-LESSER = V
+             DISPLAY " TL  " R
+             COMPUTE R ROUNDED MODE TRUNCATION = V
+             DISPLAY " TR  " R
+             COMPUTE R = V
+             DISPLAY " NONE " R
+             COMPUTE P ROUNDED MODE NEAREST-EVEN = V
+             DISPLAY " PNE " P
+             COMPUTE B ROUNDED MODE TOWARD-LESSER = V
+             DISPLAY " BTL " B
+             COMPUTE U ROUNDED MODE AWAY-FROM-ZERO = V
+             DISPLAY " UAF " U
+           END-PERFORM
+           DIVIDE 2 BY 3 GIVING Q ROUNDED MODE NEAREST-EVEN
+           DISPLAY "D1 " Q
+           DIVIDE 2 BY 3 GIVING Q ROUNDED MODE TRUNCATION
+           DISPLAY "D2 " Q
+           DIVIDE -2 BY 3 GIVING Q ROUNDED MODE TOWARD-GREATER
+           DISPLAY "D3 " Q
+           COMPUTE Q ROUNDED MODE NEAREST-EVEN = 1 / 8
+           DISPLAY "D4 " Q
+           COMPUTE Q ROUNDED MODE NEAREST-EVEN = 3 / 8
+           DISPLAY "D5 " Q
+           MOVE 10.005 TO V
+           MULTIPLY 1 BY V GIVING Q ROUNDED MODE NEAREST-EVEN
+           DISPLAY "M1 " Q
+           MOVE 10.015 TO V
+           MULTIPLY 1 BY V GIVING Q ROUNDED MODE NEAREST-EVEN
+           DISPLAY "M2 " Q
+           MOVE 1.25 TO R
+           ADD 0.05 TO R ROUNDED MODE NEAREST-EVEN
+           DISPLAY "A1 " R
+           SUBTRACT 0.05 FROM R ROUNDED MODE TOWARD-LESSER
+           DISPLAY "S1 " R
+           STOP RUN.

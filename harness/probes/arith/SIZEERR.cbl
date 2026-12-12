@@ -1,0 +1,83 @@
+      * ON SIZE ERROR / NOT ON SIZE ERROR 실측 (RT-44). 상위 자리 넘침, 0으로 나누기, 받는 항목 여럿,
+      * ROUNDED 로 넘치는 경우, BINARY·COMP-3, 부호 없는 항목에 음수.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SIZEERR.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 S   PIC S99.
+       01 Z   PIC 9V9.
+       01 T   PIC S9(4).
+       01 B   PIC S9(4) COMP.
+       01 P   PIC S9(3) COMP-3.
+       01 R   PIC S9(3)V9.
+       01 U   PIC 99.
+       01 CNT PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION.
+           MOVE 5 TO S
+           COMPUTE S = 150 ON SIZE ERROR DISPLAY "C1 " S
+                NOT ON SIZE ERROR DISPLAY "N1 " S END-COMPUTE
+           COMPUTE S = 7 / 0 ON SIZE ERROR DISPLAY "C2 " S END-COMPUTE
+           COMPUTE S = 3 * (2 / 0) + 1
+             ON SIZE ERROR DISPLAY "C3 " S END-COMPUTE
+           COMPUTE S = 150
+           DISPLAY "C4 " S
+           COMPUTE S = 42 NOT ON SIZE ERROR DISPLAY "N5 " S END-COMPUTE
+           COMPUTE S = 420 NOT ON SIZE ERROR DISPLAY "N6 " S END-COMPUTE
+           DISPLAY "C6 " S
+           MOVE 9.9 TO Z
+           ADD 0.1 TO Z ON SIZE ERROR DISPLAY "A1 " Z END-ADD
+           ADD 0.05 TO Z ROUNDED ON SIZE ERROR DISPLAY "A2 " Z
+             NOT ON SIZE ERROR DISPLAY "NA2 " Z END-ADD
+           ADD 0.04 TO Z ROUNDED ON SIZE ERROR DISPLAY "A3 " Z
+             NOT ON SIZE ERROR DISPLAY "NA3 " Z END-ADD
+           MOVE 1 TO S  MOVE 9.0 TO Z
+           ADD 1 TO S Z ON SIZE ERROR DISPLAY "A4 " S " " Z
+             NOT ON SIZE ERROR DISPLAY "NA4 " S " " Z END-ADD
+           MOVE 1 TO S  MOVE 9.0 TO Z
+           COMPUTE Z S = S + 9 ON SIZE ERROR DISPLAY "A5 " S " " Z
+             END-COMPUTE
+           MOVE 50 TO S
+           MULTIPLY 3 BY S GIVING T P ON SIZE ERROR DISPLAY "M1 " T
+                " " P NOT ON SIZE ERROR DISPLAY "NM1 " T " " P
+                END-MULTIPLY
+           MULTIPLY 30 BY S GIVING T P ON SIZE ERROR DISPLAY "M2 " T
+                " " P END-MULTIPLY
+           MULTIPLY 3 BY S ON SIZE ERROR DISPLAY "M3 " S END-MULTIPLY
+           DIVIDE 0 INTO S ON SIZE ERROR DISPLAY "D1 " S END-DIVIDE
+           DIVIDE S BY 0 GIVING T ON SIZE ERROR DISPLAY "D2 " T
+             END-DIVIDE
+           DIVIDE 3 INTO S GIVING R ROUNDED MODE NEAREST-EVEN
+             ON SIZE ERROR DISPLAY "D3 " R
+             NOT ON SIZE ERROR DISPLAY "ND3 " R END-DIVIDE
+           MOVE 9999 TO B
+           ADD 1 TO B ON SIZE ERROR DISPLAY "B1 " B
+             NOT ON SIZE ERROR DISPLAY "NB1 " B END-ADD
+           SUBTRACT 19998 FROM B ON SIZE ERROR DISPLAY "B2 " B
+             NOT ON SIZE ERROR DISPLAY "NB2 " B END-SUBTRACT
+           MOVE 150 TO P
+           SUBTRACT 200 FROM P ON SIZE ERROR DISPLAY "P1 " P
+             NOT ON SIZE ERROR DISPLAY "NP1 " P END-SUBTRACT
+           SUBTRACT 950 FROM P ON SIZE ERROR DISPLAY "P2 " P
+             NOT ON SIZE ERROR DISPLAY "NP2 " P END-SUBTRACT
+           MOVE 5 TO U
+           SUBTRACT 12 FROM U ON SIZE ERROR DISPLAY "U1 " U
+             NOT ON SIZE ERROR DISPLAY "NU1 " U END-SUBTRACT
+           PERFORM 3 TIMES
+             ADD 400 TO CNT ON SIZE ERROR DISPLAY "L1 " CNT
+               NOT ON SIZE ERROR DISPLAY "NL1 " CNT END-ADD
+           END-PERFORM
+      * 범위 함정: SIZE ERROR 구 안의 ADD 에 END-ADD 가 없으면 바깥 END-ADD 와
+      * NOT ON SIZE ERROR 를 안쪽 ADD 가 가져가고, 뒤 문장은 바깥 SIZE ERROR 구 안에 남는다
+           MOVE 0 TO CNT
+           MOVE 99 TO S
+           ADD 1 TO S ON SIZE ERROR DISPLAY "X1 " S
+             ADD 1 TO CNT
+             NOT ON SIZE ERROR DISPLAY "X2 " CNT
+           END-ADD
+           DISPLAY "X3 " CNT
+           MOVE 1 TO S
+           ADD 1 TO S ON SIZE ERROR DISPLAY "X4 " S
+             ADD 1 TO CNT
+           END-ADD
+           DISPLAY "X5 " S " " CNT
+           STOP RUN.

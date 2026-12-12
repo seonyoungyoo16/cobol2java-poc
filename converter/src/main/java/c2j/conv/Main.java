@@ -74,6 +74,7 @@ public final class Main {
             case "inventory" -> System.exit(inventory(src, copy, out, opts));
             case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts));
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
+            case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
             default -> {
                 usage();
                 System.exit(1);
@@ -150,6 +151,79 @@ public final class Main {
         return 0;
     }
 
+    /**
+     * 파일 레코드의 바이트 배치를 카피북에서 뽑는다 (c2j.rt.tools.CodePage 가 EBCDIC ↔ ASCII 변환에 쓴다).
+     * out 폴더에 ASSIGN 이름별 &lt;ASSIGN&gt;.layout.tsv: 항목 이름, 시작(0부터), 길이, 종류(X 문자·Z 존드·P 팩드·B 바이너리),
+     * 자릿수, 소수 자릿수, 부호. 바이트 해석이 레코드 하나로 정해지지 않는 경우(REDEFINES 가 다른 형식을 겹침, 레코드가 여럿,
+     * OCCURS)는 확인이 필요하므로 만들지 않고 실패한다.
+     */
+    static int layout(Path source, List<Path> copy, Path outDir, CompileOptions opts) throws IOException {
+        Lexer lx = new Lexer(copy);
+        lx.lexFile(source);
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
+        Files.createDirectories(outDir);
+        int bad = 0;
+        for (CobolProgramModel.FileDef f : m.files.values()) {
+            String assign = f.assign == null ? f.name : f.assign;
+            List<String> problems = new ArrayList<>();
+            StringBuilder sb = new StringBuilder("# name\toffset\tlength\tkind\tdigits\tscale\tsigned\n");
+            if (f.records.size() != 1) {
+                problems.add(f.records.size() + " records (01 levels) share the file buffer");
+            } else {
+                layoutItems(f.records.get(0), sb, problems);
+            }
+            if (!problems.isEmpty()) {
+                System.err.println(assign + ": layout not generated: " + String.join("; ", problems));
+                bad++;
+                continue;
+            }
+            Files.writeString(outDir.resolve(assign + ".layout.tsv"), sb.toString(), StandardCharsets.UTF_8);
+            System.out.println(assign + ": " + outDir.resolve(assign + ".layout.tsv") + " (" + f.recordLength + " bytes)");
+        }
+        return bad == 0 ? 0 : 2;
+    }
+
+    private static void layoutItems(DataItem d, StringBuilder sb, List<String> problems) {
+        if (d.hasOccurs) {
+            problems.add("OCCURS at " + d.name);
+            return;
+        }
+        if (d.redefines != null) {
+            problems.add("REDEFINES at " + d.name);
+            return;
+        }
+        if (!d.children.isEmpty()) {
+            for (DataItem c : d.children) {
+                layoutItems(c, sb, problems);
+            }
+            return;
+        }
+        String kind;
+        int digits = 0;
+        int scale = 0;
+        boolean signed = false;
+        if (d.usage == DataItem.Usage.PACKED) {
+            kind = "P";
+        } else if (d.usage == DataItem.Usage.BINARY || d.usage == DataItem.Usage.COMP5) {
+            kind = "B";
+        } else if (d.usage != DataItem.Usage.DISPLAY) {
+            problems.add("USAGE " + d.usage + " at " + d.name);
+            return;
+        } else if (d.pic != null && d.pic.category() == Pic.Category.NUMERIC && !d.signSeparate) {
+            kind = "Z";
+        } else {
+            kind = "X"; // 영숫자·편집·SIGN SEPARATE: 문자로 변환
+        }
+        if (d.pic != null && d.pic.isNumeric()) {
+            digits = d.pic.digits();
+            scale = d.pic.scale();
+            signed = d.pic.signed();
+        }
+        sb.append(d.name == null ? "FILLER" : d.name).append('\t').append(d.offset).append('\t').append(d.length)
+                .append('\t').append(kind).append('\t').append(digits).append('\t').append(scale).append('\t')
+                .append(signed ? "S" : "U").append('\n');
+    }
+
     private static String keyOf(CobolProgramModel.FileDef f, String name) {
         if (name == null) {
             return "-";
@@ -203,6 +277,14 @@ public final class Main {
                 case Ast.Evaluate e -> {
                     e.whens().forEach(w -> collectOpens(w.body(), modes));
                     collectOpens(e.other(), modes);
+                }
+                case Ast.Compute c when c.size() != null -> {
+                    collectOpens(c.size().onError(), modes);
+                    collectOpens(c.size().notOnError(), modes);
+                }
+                case Ast.Arith a when a.size() != null -> {
+                    collectOpens(a.size().onError(), modes);
+                    collectOpens(a.size().notOnError(), modes);
                 }
                 default -> {
                 }

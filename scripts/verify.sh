@@ -53,6 +53,7 @@ data_file() {
     ACCTFILE) echo acctdata ;; DALYTRAN) echo dailytran ;; TCATBALF) echo tcatbal ;;
     DISCGRP) echo discgrp ;; TRANTYPE) echo trantype ;; TRANCATG) echo trancatg ;;
     TRANFILE) echo transact ;; DATEPARM) echo dateparm ;;
+    ACCTMAST) echo acctmast ;;
     USRSEC) echo usrsec ;; SIGNREQ) echo signreq ;; TAUDIS) echo taudis ;; TFREQ) echo tfreq ;; *) echo "" ;;
   esac
 }
@@ -87,7 +88,12 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
     if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
   fi
   txt="$W/input/$assign.txt"
-  if [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
+  # 바이너리 고정 길이 입력(<이름>.dat, COMP-3·BINARY 가 든 레코드): 줄 단위 변환 없이 그대로 쓴다
+  bin=""
+  [ -n "$base" ] && [ -f "$IN/$base.dat" ] && bin="$IN/$base.dat"
+  if [ -n "$bin" ]; then
+    : > "$txt"
+  elif [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
     if [ -n "$src" ]; then tr -d '\r' < "$src" > "$txt"; else : > "$txt"; fi
   fi
   case "$org" in
@@ -106,7 +112,11 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
     SEQUENTIAL|LINE_SEQUENTIAL)
       dat="$assign.dat"
       if [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
-        if [ "$org" = SEQUENTIAL ]; then
+        if [ -n "$bin" ]; then
+          size=$(wc -c < "$bin")
+          [ $((size % reclen)) -eq 0 ] || { echo "$bin: $size bytes is not a multiple of $reclen" >&2; exit 2; }
+          cp "$bin" "$W/input/$dat"
+        elif [ "$org" = SEQUENTIAL ]; then
           python harness/to_fixed.py "$txt" "$W/input/$dat" "$reclen"
         else
           cp "$txt" "$W/input/$dat"

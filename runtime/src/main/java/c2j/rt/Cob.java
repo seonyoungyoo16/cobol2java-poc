@@ -160,9 +160,16 @@ public final class Cob {
         return alphaAsInteger(f.raw());
     }
 
+    /** 0으로 나누기. ON SIZE ERROR 가 있는 문장에서는 SIZE ERROR 로 처리된다 (RT-44). */
+    public static final class DivideByZero extends CobolRuntimeException {
+        public DivideByZero() {
+            super("divide by zero");
+        }
+    }
+
     public static BigDecimal div(BigDecimal a, BigDecimal b) {
         if (b.signum() == 0) {
-            throw new CobolRuntimeException("divide by zero");
+            throw new DivideByZero();
         }
         return a.divide(b, DIV_SCALE, RoundingMode.DOWN);
     }
@@ -180,6 +187,32 @@ public final class Cob {
         } else {
             target.set(value);
         }
+    }
+
+    /** ROUNDED MODE 가 있는 산술 저장 (RT-43). mode 가 null 이면 절사. */
+    public static void compute(NumericField target, BigDecimal value, RoundingMode mode) {
+        target.set(value, mode);
+    }
+
+    /** ON SIZE ERROR 가 있는 문장의 식 계산: 0으로 나누면 null(= SIZE ERROR). */
+    public static BigDecimal sized(java.util.function.Supplier<BigDecimal> expr) {
+        try {
+            return expr.get();
+        } catch (DivideByZero e) {
+            return null;
+        }
+    }
+
+    /**
+     * ON SIZE ERROR 가 있는 문장의 저장 (RT-44, harness/probes/arith/SIZEERR.cbl): SIZE ERROR 면 받는 항목을 바꾸지 않고
+     * true. 받는 항목이 여럿이면 항목마다 따로 판정한다(넘치지 않는 항목은 저장된다).
+     */
+    public static boolean sizeCompute(NumericField target, BigDecimal value, RoundingMode mode) {
+        if (value == null || target.overflows(value, mode)) {
+            return true;
+        }
+        target.set(value, mode);
+        return false;
     }
 
     public static void add(BigDecimal value, NumericField target, boolean rounded) {
@@ -214,6 +247,12 @@ public final class Cob {
             }
         }
         return new String(c);
+    }
+
+    /** FUNCTION ORD (RT-45): 첫 바이트의 서수(바이트 값 + 1). 팩드·EBCDIC 바이트를 확인할 때 쓴다. */
+    public static BigDecimal ord(Object x) {
+        String t = text(x);
+        return BigDecimal.valueOf(t.isEmpty() ? 1 : (t.charAt(0) & 0xFF) + 1);
     }
 
     /** FUNCTION LOWER-CASE (RT-38): 영문 대문자 A-Z 만 소문자로. */
