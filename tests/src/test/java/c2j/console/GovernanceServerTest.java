@@ -107,6 +107,30 @@ class GovernanceServerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void loginScreenListsAccountsStillOnTheFirstPasswordOnlyInSeedMode() throws Exception {
+        GovKit.User anon = new GovKit.User(port, null);
+        List<Map<String, Object>> acc = (List<Map<String, Object>>) GovKit.body(anon.get("/api/auth/hint")).get("accounts");
+        assertEquals(6, acc.size());
+        Map<String, Object> qa = acc.stream().filter(a -> "jh.park".equals(a.get("id"))).findFirst().orElseThrow();
+        assertEquals("박지훈", qa.get("name"));
+        assertEquals("qa", qa.get("role"));
+        assertEquals("검토자", qa.get("roleLabel"));
+        assertEquals("품질검증팀", qa.get("dept"));
+        assertEquals(GovKit.PW, qa.get("password"));
+        assertFalse(GovKit.body(anon.get("/api/auth/hint")).toString().contains("pbkdf2"), "no hash");
+
+        GovKit.User u = GovKit.login(port, "jh.oh");
+        u.ok("/api/auth/password", Map.of("current", GovKit.PW, "next", "Hanbit#2027x"));
+        acc = (List<Map<String, Object>>) GovKit.body(anon.get("/api/auth/hint")).get("accounts");
+        assertEquals(5, acc.size(), "a changed password leaves the list");
+        assertTrue(acc.stream().noneMatch(a -> "jh.oh".equals(a.get("id"))));
+
+        Governance real = new Governance(tmp.resolve("gov-real"), Clock.systemUTC(), false);
+        assertEquals(List.of(), real.hint(), "without --seed-accounts nothing is shown");
+    }
+
+    @Test
     void wrongPasswordsCountAndLockTheAccountUntilUnlocked() throws Exception {
         for (int i = 1; i <= 4; i++) {
             HttpResponse<String> r = GovKit.login(port, "jh.oh", "nope");

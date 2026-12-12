@@ -102,6 +102,23 @@
       <span class="input">${icon('lock')}<input type="password" name="pw" autocomplete="current-password" value="${esc(App.hintPw(App.session.id))}" required></span></label>`;
 
   // ---------- 로그인 ----------
+  /** 처음 부여된 비밀번호를 그대로 쓰는 계정 목록 (서버가 초기 계정 모드일 때만 내려온다). 누르면 로그인 칸을 채운다. */
+  App.loginAccounts = (hint, current) => {
+    const order = ['dev', 'qa', 'approver', 'sec'];
+    const sorted = [...hint].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    return `<section class="login-accts" aria-labelledby="acctTitle">
+      <div class="acct-head"><h3 id="acctTitle">접속 계정</h3>
+        <p>역할마다 할 수 있는 일이 다릅니다. 계정을 누르면 아이디와 비밀번호가 채워집니다.</p></div>
+      <ul class="acct-list">${sorted.map((a) => `<li><button class="acct" type="button" data-id="${esc(a.id)}" aria-pressed="${a.id === current}">
+        <span class="avatar r-${esc(a.role)}" aria-hidden="true">${esc(a.name.slice(1))}</span>
+        <span class="acct-who"><b>${esc(a.name)}</b><span>${esc(a.dept)}</span></span>
+        <span class="role-tag role-${esc(a.role)}">${esc(a.roleLabel)}</span>
+        <span class="acct-id mono">${esc(a.id)}</span></button></li>`).join('')}</ul>
+      <div class="acct-foot"><span>비밀번호 <b class="mono acct-pw" data-pw="${esc(sorted[0].password)}">••••••••</b> <small>모든 계정 같음</small></span>
+        <button class="btn sm" type="button" data-showpw aria-pressed="false">보기</button></div>
+      <p class="acct-note">처음 로그인할 때 받은 비밀번호입니다. 비밀번호를 바꾼 계정은 이 목록에서 빠집니다.</p>
+    </section>`;
+  };
   App.loginNotice = '';
   App.showLogin = () => {
     stopClock();
@@ -134,12 +151,28 @@
           <button class="btn primary block" type="submit">로그인</button>
           <p class="login-help">비밀번호를 잊었거나 계정이 잠기면 정보보호부 보안관리자에게 잠금 해제를 요청하세요.</p>
         </form>
+        ${hint.length ? App.loginAccounts(hint, seedId) : ''}
         <p class="login-legal">${icon('shield')}인가된 사용자만 접속할 수 있습니다. 접속 및 처리 기록은 내부 규정에 따라 5년간 보관됩니다.</p>
       </section>
     </div>`;
     App.loginNotice = '';
     const f = root.querySelector('#loginForm');
-    f.id.addEventListener('change', () => { const pw = App.hintPw(f.id.value.trim()); if (pw) f.pw.value = pw; });
+    const mark = () => root.querySelectorAll('.acct').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === f.id.value.trim())));
+    f.id.addEventListener('change', () => { const pw = App.hintPw(f.id.value.trim()); if (pw) f.pw.value = pw; mark(); });
+    f.id.addEventListener('input', mark);
+    root.querySelectorAll('.acct').forEach((b) => b.addEventListener('click', () => {
+      f.id.value = b.dataset.id;
+      f.pw.value = App.hintPw(b.dataset.id);
+      root.querySelector('#loginErr').hidden = true;
+      mark();
+      f.querySelector('[type=submit]').focus();
+    }));
+    root.querySelectorAll('[data-showpw]').forEach((b) => b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? '숨기기' : '보기';
+      root.querySelectorAll('.acct-pw').forEach((x) => { x.textContent = on ? x.dataset.pw : '••••••••'; });
+    }));
     const err = (m) => { const e = root.querySelector('#loginErr'); e.innerHTML = `${icon('alert')}<div><p>${m}</p></div>`; e.hidden = false; };
     f.addEventListener('submit', async (e) => {
       e.preventDefault();

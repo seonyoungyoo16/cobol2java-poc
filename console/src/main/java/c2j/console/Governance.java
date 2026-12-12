@@ -260,7 +260,8 @@ public final class Governance {
         for (String[] s : SEED) {
             User u = user(s[0]);
             if (u != null && Passwords.verify(SEED_PASSWORD, u.password)) {
-                out.add(Map.of("id", u.id, "name", u.name, "roleLabel", u.role.label, "password", SEED_PASSWORD));
+                out.add(Map.of("id", u.id, "name", u.name, "role", u.role.name(), "roleLabel", u.role.label,
+                        "dept", u.dept == null ? "" : u.dept, "password", SEED_PASSWORD));
             }
         }
         return out;
