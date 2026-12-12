@@ -38,6 +38,12 @@ const programs = tsv(path.join(metaDir, 'programs.tsv')).map(([name, src, file, 
   for (const [, ds, report] of tsv(path.join(metaDir, 'runs.tsv')).filter(([p]) => p === name)) {
     const r = JSON.parse(fs.readFileSync(report, 'utf8'));
     const run = { dataset: ds, same: r.allSame === true, at: String(r.generatedAt || '').slice(0, 10) };
+    // 다르면 처음 다른 파일·줄과 원본/변환본 값 (콘솔 목록이 보여 준다)
+    const bad = run.same ? null : (r.artifacts || []).find((x) => !x.same);
+    if (bad) {
+      const [, cob = '', jav = ''] = String(bad.detail || '').split('\n');
+      run.diff = { file: bad.file, record: bad.diffRecord, cobol: cob.replace(/^cobol: /, ''), java: jav.replace(/^java : /, '') };
+    }
     if (!latest.has(ds) || latest.get(ds).at < run.at) latest.set(ds, run);
   }
   const runs = [...latest.values()].sort((a, b) => a.dataset.localeCompare(b.dataset));
@@ -112,7 +118,7 @@ const annotations = programs.map((p) => ({
   note: [
     `원본 ${p.src.split('/').pop()} → ${p.pkg}.${path.basename(p.file, '.java')}`,
     verdict(p),
-    `문단 ${p.paragraphs.length}개 → 메서드: ${p.paragraphs.map((q) => `${q.cobol}(${q.line}행)→${q.method}`).join(', ')}`
+    `문단 ${p.paragraphs.length}개 → 메서드 ${p.paragraphs.length}개 (예: ${p.paragraphs.slice(0, 2).map((q) => `${q.cobol} ${q.line}행 → ${q.method}`).join(', ')})`
   ].join('\n\n'),
   tags: [status(p)]
 }));
@@ -183,6 +189,7 @@ const summary = programs.map((p) => ({
   cls: `${p.pkg}.${path.basename(p.file, '.java')}`,
   file: p.file,
   node: groupOf(p.file),
+  group: L.groups[groupOf(p.file)]?.label || '',
   name: L.programs[p.name].label,
   desc: L.programs[p.name].description,
   status: status(p),
