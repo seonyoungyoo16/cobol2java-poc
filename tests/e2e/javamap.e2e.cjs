@@ -87,10 +87,18 @@ const step = async (name, fn) => {
     });
   }
 
-  await step('검토자는 다시 만들기 버튼을 누를 수 없다', async () => {
+  await step('로그인 화면 계정 목록으로 검토자 로그인 → 다시 만들기 버튼을 누를 수 없다', async () => {
     const qa = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     await qa.goto(`${BASE}/#/javamap`);
-    await qa.locator('input[autocomplete="username"], form input:not([type=password])').first().fill('jh.park');
+    await qa.locator('.acct').first().waitFor();
+    assert.equal(await qa.locator('.acct').count(), 6, '로그인 화면에 계정 6개');
+    await qa.locator('.acct[data-id="jh.park"]').click();
+    assert.equal(await qa.locator('#loginForm [name=id]').inputValue(), 'jh.park', '계정을 누르면 아이디가 채워진다');
+    assert.ok((await qa.locator('#loginForm [name=pw]').inputValue()).length > 0, '비밀번호도 채워진다');
+    assert.equal(await qa.locator('.acct[data-id="jh.park"]').getAttribute('aria-pressed'), 'true');
+    assert.match(await qa.locator('.acct-pw').innerText(), /^•+$/, '비밀번호는 가려 둔다');
+    await qa.locator('[data-showpw]').click();
+    assert.doesNotMatch(await qa.locator('.acct-pw').innerText(), /•/);
     await qa.locator('form button[type="submit"]').click();
     await qa.locator('.jm-row').first().waitFor();
     assert.equal(await qa.locator('#jmRebuild').isDisabled(), true);
