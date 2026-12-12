@@ -49,6 +49,21 @@ public final class BinaryField extends NumericField {
         super.set(v);
     }
 
+    /** TRUNC=BIN 이면 바이트 용량 기준, 아니면 PIC 자릿수 기준 (RT-44). */
+    @Override
+    public boolean overflows(BigDecimal v, java.math.RoundingMode mode) {
+        if (!truncBin()) {
+            return super.overflows(v, mode);
+        }
+        BigInteger u = v.setScale(scale, mode == null ? java.math.RoundingMode.DOWN : mode).unscaledValue();
+        int bits = len * 8;
+        if (!signed) {
+            return u.abs().bitLength() > bits;
+        }
+        return u.compareTo(BigInteger.ONE.shiftLeft(bits - 1)) >= 0
+                || u.compareTo(BigInteger.ONE.shiftLeft(bits - 1).negate()) < 0;
+    }
+
     @Override
     public void setByMove(BigDecimal v, boolean negative) {
         if (truncBin()) {

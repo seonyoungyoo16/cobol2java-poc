@@ -1,0 +1,234 @@
+package c2j.rt.tools;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+
+/**
+ * 메인프레임 고정 길이 레코드 파일의 EBCDIC ↔ ASCII 변환 (RT-46). 카피북에서 뽑은 레이아웃(c2j.conv.Main layout)을 따라
+ * 항목마다 다르게 바꾼다:
+ * <ul>
+ * <li>X(영숫자·편집): 코드 페이지(기본 IBM037) ↔ ISO-8859-1 바이트. IBM037 은 256자 모두 Latin-1 과 1:1 이라 손실이 없다.</li>
+ * <li>Z(존드 십진): 자리마다 존 F + 숫자 ↔ '0'~'9'. 부호 있는 항목의 마지막 바이트는 존 C(양수)·D(음수)를
+ *     GnuCOBOL -fsign=EBCDIC 의 ASCII 오버펀치('{','A'~'I' / '}','J'~'R')로 바꾼다. 존 F 는 부호 없는 숫자.</li>
+ * <li>P(COMP-3)·B(BINARY): 바이트를 그대로 둔다. 팩드는 니블(숫자 0~9, 부호 C·D·F)을 검사한다.</li>
+ * </ul>
+ * 규칙에 맞지 않는 바이트는 바꾸지 않고(존드는 문자로 바꿔) 그대로 두며, 위치를 보고하고 종료 코드 3을 낸다.
+ * 문자 변환은 코드 페이지의 디코드 표(EBCDIC 바이트 → 문자)와 그 역표만 쓴다. JDK IBM037 인코더는 LF(U+000A)를
+ * EBCDIC NL(0x15)로 보내 0x25 가 왕복 뒤 0x15 로 바뀌므로 인코더를 쓰지 않는다 (CodePageTest).
+ *
+ * <p>사용법: {@code java c2j.rt.tools.CodePage to-ascii|to-ebcdic <layout.tsv> <입력> <출력> [코드페이지]}</p>
+ */
+public final class CodePage {
+    /** 레이아웃 한 줄. */
+    public record Field(String name, int offset, int length, char kind, boolean signed) {
+    }
+
+    /** 변환 결과: 레코드 수와 규칙에 맞지 않은 위치. */
+    public record Result(int records, List<String> issues) {
+    }
+
+    private static final String POS = "{ABCDEFGHI";
+    private static final String NEG = "}JKLMNOPQR";
+
+    private CodePage() {
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 4 || !(args[0].equals("to-ascii") || args[0].equals("to-ebcdic"))) {
+            System.err.println("usage: CodePage to-ascii|to-ebcdic <layout.tsv> <in> <out> [charset, default IBM037]");
+            System.exit(1);
+        }
+        List<Field> layout = readLayout(Path.of(args[1]));
+        Charset cs = Charset.forName(args.length > 4 ? args[4] : "IBM037");
+        byte[] in = Files.readAllBytes(Path.of(args[2]));
+        byte[] out = new byte[in.length];
+        Result r = convert(args[0].equals("to-ascii"), layout, cs, in, out);
+        Files.write(Path.of(args[3]), out);
+        System.out.println(args[0] + " " + cs.name() + ": " + r.records() + " records, " + layout.size() + " fields, "
+                + r.issues().size() + " issues");
+        r.issues().stream().limit(20).forEach(s -> System.out.println("  " + s));
+        System.exit(r.issues().isEmpty() ? 0 : 3);
+    }
+
+    public static List<Field> readLayout(Path p) throws IOException {
+        List<Field> list = new ArrayList<>();
+        for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+            if (line.isBlank() || line.startsWith("#")) {
+                continue;
+            }
+            String[] c = line.split("\t");
+            list.add(new Field(c[0], Integer.parseInt(c[1]), Integer.parseInt(c[2]), c[3].charAt(0), c[6].equals("S")));
+        }
+        return list;
+    }
+
+    public static int recordLength(List<Field> layout) {
+        return layout.stream().mapToInt(f -> f.offset() + f.length()).max().orElse(0);
+    }
+
+    /** in 을 out(같은 길이)으로 바꾼다. toAscii=false 면 ASCII → EBCDIC. */
+    public static Result convert(boolean toAscii, List<Field> layout, Charset cs, byte[] in, byte[] out) {
+        int len = recordLength(layout);
+        if (len == 0 || in.length % len != 0) {
+            throw new IllegalArgumentException("file size " + in.length + " is not a multiple of record length " + len);
+        }
+        System.arraycopy(in, 0, out, 0, in.length); // 레이아웃이 덮지 않는 바이트는 그대로
+        List<String> issues = new ArrayList<>();
+        int[][] t = tables(cs);
+        int[] dec = t[0];
+        int[] enc = t[1];
+        int records = in.length / len;
+        for (int r = 0; r < records; r++) {
+            for (Field f : layout) {
+                int at = r * len + f.offset();
+                switch (f.kind()) {
+                    case 'X' -> text(toAscii, dec, enc, in, out, at, f.length(), r, f, issues);
+                    case 'Z' -> zoned(toAscii, in, out, at, f, r, issues, dec, enc);
+                    case 'P' -> packed(in, at, f, r, issues);
+                    case 'B' -> {
+                    }
+                    default -> throw new IllegalArgumentException("unknown kind " + f.kind() + " at " + f.name());
+                }
+            }
+        }
+        return new Result(records, issues);
+    }
+
+    /**
+     * {EBCDIC → Latin-1, Latin-1 → EBCDIC} 표. 디코드 결과가 Latin-1 밖이거나 두 바이트가 같은 문자로 가면 그 칸은 -1
+     * (변환할 수 없는 바이트로 보고된다).
+     */
+    static int[][] tables(Charset cs) {
+        CharsetDecoder d = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        int[] dec = new int[256];
+        int[] enc = new int[256];
+        java.util.Arrays.fill(enc, -1);
+        for (int b = 0; b < 256; b++) {
+            dec[b] = -1;
+            try {
+                CharBuffer c = d.reset().decode(ByteBuffer.wrap(new byte[] {(byte) b}));
+                if (c.length() == 1 && c.get(0) <= 0xFF) {
+                    dec[b] = c.get(0);
+                }
+            } catch (CharacterCodingException e) {
+                // -1 그대로
+            }
+        }
+        // JDK 의 IBM037·IBM1047 계열은 NL(0x15)과 LF(0x25)를 둘 다 U+000A 로 읽는다. IBM CDRA 표(glibc iconv,
+        // Python cp037 과 같음)대로 NL 은 U+0085 로 둔다 (CodePageTest 가 glibc 표와 256바이트 비교).
+        if (dec[0x15] == 0x0A && dec[0x25] == 0x0A && java.util.Arrays.stream(dec).noneMatch(v -> v == 0x85)) {
+            dec[0x15] = 0x85;
+        }
+        for (int b = 0; b < 256; b++) {
+            if (dec[b] >= 0) {
+                enc[dec[b]] = enc[dec[b]] == -1 ? b : -2; // -2: 둘 이상이 같은 문자
+            }
+        }
+        for (int c = 0; c < 256; c++) {
+            if (enc[c] == -2) {
+                enc[c] = -1;
+                for (int b = 0; b < 256; b++) {
+                    if (dec[b] == c) {
+                        dec[b] = -1;
+                    }
+                }
+            }
+        }
+        return new int[][] {dec, enc};
+    }
+
+    private static void text(boolean toAscii, int[] dec, int[] enc, byte[] in, byte[] out, int at,
+                             int n, int rec, Field f, List<String> issues) {
+        for (int i = 0; i < n; i++) {
+            Integer b = one(toAscii, dec, enc, in[at + i]);
+            if (b == null) {
+                issues.add(where(rec, f, in, at, n) + " byte " + i + " has no mapping");
+            } else {
+                out[at + i] = (byte) (int) b;
+            }
+        }
+    }
+
+    /** 한 바이트를 바꾼다. 대응이 없으면 null. */
+    private static Integer one(boolean toAscii, int[] dec, int[] enc, byte b) {
+        int v = (toAscii ? dec : enc)[b & 0xFF];
+        return v < 0 ? null : v;
+    }
+
+    private static void zoned(boolean toAscii, byte[] in, byte[] out, int at, Field f, int rec, List<String> issues,
+                              int[] dec, int[] enc) {
+        for (int i = 0; i < f.length(); i++) {
+            int b = in[at + i] & 0xFF;
+            boolean last = i == f.length() - 1;
+            Integer v = toAscii ? zonedToAscii(b, last && f.signed()) : zonedToEbcdic(b, last && f.signed());
+            if (v == null) {
+                issues.add(where(rec, f, in, at, f.length()) + " byte " + i + " is not a zoned digit");
+                Integer c = one(toAscii, dec, enc, (byte) b); // 존드가 아닌 바이트(공백 등)는 문자로 바꿔 둔다
+                if (c != null) {
+                    out[at + i] = (byte) (int) c;
+                }
+            } else {
+                out[at + i] = (byte) (int) v;
+            }
+        }
+    }
+
+    static Integer zonedToAscii(int b, boolean signByte) {
+        int zone = b >>> 4;
+        int d = b & 0x0F;
+        if (d > 9) {
+            return null;
+        }
+        if (zone == 0xF) {
+            return '0' + d;
+        }
+        if (signByte && zone == 0xC) {
+            return (int) POS.charAt(d);
+        }
+        if (signByte && zone == 0xD) {
+            return (int) NEG.charAt(d);
+        }
+        return null;
+    }
+
+    static Integer zonedToEbcdic(int b, boolean signByte) {
+        if (b >= '0' && b <= '9') {
+            return 0xF0 | (b - '0');
+        }
+        if (signByte && POS.indexOf(b) >= 0) {
+            return 0xC0 | POS.indexOf(b);
+        }
+        if (signByte && NEG.indexOf(b) >= 0) {
+            return 0xD0 | NEG.indexOf(b);
+        }
+        return null;
+    }
+
+    private static void packed(byte[] in, int at, Field f, int rec, List<String> issues) {
+        for (int i = 0; i < f.length(); i++) {
+            int hi = (in[at + i] & 0xF0) >>> 4;
+            int lo = in[at + i] & 0x0F;
+            boolean last = i == f.length() - 1;
+            if (hi > 9 || (!last && lo > 9) || (last && lo != 0xC && lo != 0xD && lo != 0xF)) {
+                issues.add(where(rec, f, in, at, f.length()) + " is not valid COMP-3");
+                return;
+            }
+        }
+    }
+
+    private static String where(int rec, Field f, byte[] in, int at, int n) {
+        return "record " + (rec + 1) + " " + f.name() + " @" + f.offset() + " [" + HexFormat.of().formatHex(in, at, at + n) + "]";
+    }
+}

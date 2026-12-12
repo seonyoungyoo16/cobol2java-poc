@@ -916,7 +916,17 @@ public final class Parser {
         List<Target> list = new ArrayList<>();
         while (isDataName(peek())) {
             Ref r = parseRef();
-            list.add(new Target(r, accept("ROUNDED")));
+            boolean rounded = accept("ROUNDED");
+            String mode = null;
+            if (rounded && accept("MODE")) {
+                accept("IS");
+                Token m = next();
+                if (!ROUNDING_MODES.contains(m.text())) {
+                    throw new ParseError(m, "unknown ROUNDED MODE " + m.text());
+                }
+                mode = m.text();
+            }
+            list.add(new Target(r, rounded, mode));
         }
         return list;
     }
@@ -927,27 +937,34 @@ public final class Parser {
             throw new ParseError(peek(), "= expected in COMPUTE");
         }
         Expr e = parseExpr();
-        if (sizeErrorPhrases(v)) {
-            return unsupported(v, "ON SIZE ERROR is not supported");
-        }
+        SizeError size = sizeErrorPhrases(v);
         accept("END-COMPUTE");
-        return new Compute(targets, e, v);
+        return new Compute(targets, e, size, v);
     }
 
-    /** ON SIZE ERROR 구가 있으면 문장들을 소비하고 true. */
-    private boolean sizeErrorPhrases(Token v) {
-        boolean any = false;
+    /** ROUNDED MODE IS 뒤에 올 수 있는 이름 (PROHIBITED 는 지원하지 않음). */
+    static final Set<String> ROUNDING_MODES = Set.of("AWAY-FROM-ZERO", "NEAREST-AWAY-FROM-ZERO", "NEAREST-EVEN",
+            "NEAREST-TOWARD-ZERO", "TOWARD-GREATER", "TOWARD-LESSER", "TRUNCATION");
+
+    /** [ON] SIZE ERROR 문장들 / NOT [ON] SIZE ERROR 문장들. 둘 다 없으면 null. */
+    private SizeError sizeErrorPhrases(Token v) {
+        List<Stmt> on = null;
+        List<Stmt> notOn = null;
         while (true) {
             int save = p;
-            accept("NOT");
+            boolean not = accept("NOT");
             accept("ON");
             if (!accept("SIZE")) {
                 p = save;
-                return any;
+                return on == null && notOn == null ? null : new SizeError(on, notOn);
             }
             expect("ERROR");
-            parseStatements();
-            any = true;
+            List<Stmt> body = parseStatements();
+            if (not) {
+                notOn = body;
+            } else {
+                on = body;
+            }
         }
     }
 
@@ -993,13 +1010,10 @@ public final class Parser {
             accept("END-" + verb);
             return unsupported(v, "DIVIDE REMAINDER is not supported");
         }
-        if (sizeErrorPhrases(v)) {
-            accept("END-" + verb);
-            return unsupported(v, "ON SIZE ERROR is not supported");
-        }
+        SizeError size = sizeErrorPhrases(v);
         accept("END-" + verb);
         String astVerb = verb.equals("DIVIDE") && link.equals("BY") ? "DIVIDE_BY" : verb;
-        return new Arith(astVerb, operands, targets, giving, byOrInto, v);
+        return new Arith(astVerb, operands, targets, giving, byOrInto, size, v);
     }
 
     private Stmt parseIf(Token v) {

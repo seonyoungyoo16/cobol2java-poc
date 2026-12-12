@@ -21,6 +21,13 @@ Docker 없이 도는 JUnit 통합 테스트(`Cbact04cGoldenTest`)가 변환된 J
 | `carddemo` | CardDemo 원본 데이터 |
 | `edge` | `harness/make_trn_edge.py`로 만든 `test-data/edge-trn` (없는 카드·공백 카드·계좌 없는 교차참조·삭제된 계좌) |
 
+## 은행 계산 규칙 (INTCALC)
+
+`INTCALC/<데이터셋>/`은 `scripts/bankint.sh <데이터셋>`으로 원본을 실행해 얻은 `SYSOUT.txt`·`rc.txt`·`INTRSLT.dat`(COMP-3 결과, 64바이트 고정)와,
+그 결과를 IBM037로 바꾼 `intrslt.ebc`다. 입력은 `samples/bankint/datasets/<데이터셋>/acctmast.ebc`(EBCDIC 원장)이다. `BankIntGoldenTest`가 비교한다.
+`probes/arith/`는 `scripts/probe.sh arith`(ROUNDED MODE·ON SIZE ERROR·COMP-3)의 출력이고 `ArithProbeTest`가 비교한다.
+`../codepage/ibm037-glibc-iconv.latin1`은 0x00~0xFF를 glibc `iconv -f IBM037 -t ISO-8859-1`로 바꾼 256바이트(`CodePageTest`).
+
 ## 구문 프로브
 
 `probes/`는 구문 하나의 규칙을 담은 작은 COBOL 프로그램(`harness/probes/`)을 GnuCOBOL로 실행한 출력이다.
