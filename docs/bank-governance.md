@@ -94,10 +94,17 @@
 | `GET/POST /api/admin/users`, `POST /api/admin/users/{id}/{unlock\|role}` | 보안관리자 | |
 | `GET /api/assist/{id}/preview` → `POST /api/assist/{id}` `{model, sha256}` | 개발자·검토자 | 보낼 파일·바이트·SHA-256 미리 보기 → 확인 후 전송. 정책 꺼짐 403(`AI_BLOCKED`), 내용 바뀜 409, 하루 한도 429 |
 | `POST /api/programs/{id}/download` | 로그인 | Java 내려받기 기록(`JAVA_DOWNLOADED`, 파일 SHA) |
+| `GET/POST /api/rules`, `POST /api/rules/{id}/{approve\|reject\|retire}` | 제안: 개발자·검토자, 결정: 제안자 외 검토자·승인자(마스킹은 보안관리자), 비밀번호 재확인 | 비교 예외·마스킹 규칙 (`COMPARE_RULE_PROPOSED`·`_APPROVED`·`_REJECTED`·`_RETIRED`). 폐기하면 그 프로그램 승인 무효 |
+| `GET /api/programs/{id}/capture?member&step&hlq&codepage` | 로그인 | 운영 데이터 수집 계획(Job·단계·DD 역할·스냅샷 이름·JCL). 이름 규칙 위반 400 |
+| `GET /api/programs/{id}/capture.zip?…` | 로그인 | 수집 폴더 내려받기(`CAPTURE_JCL_DOWNLOADED`, zip SHA·HLQ·데이터셋 수) |
 
 모든 비 GET 요청은 `X-C2J-CSRF` 헤더(로그인 응답의 `csrf`)가 있어야 한다. 없거나 다르면 403. 첫 로그인(`mustChange`)은 비밀번호를 바꾸기 전까지 다른 API가 403 `{mustChange:true}`.
 
 감사 이벤트: `LOGIN_OK`, `LOGIN_FAIL`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `LOGOUT`, `SESSION_EXPIRED`, `DENIED`, `SOURCE_VIEWED`, `JAVA_DOWNLOADED`, `RUN_VIEWED`, `APPROVAL_REQUESTED`, `APPROVAL_REVIEWED`, `APPROVAL_APPROVED`, `APPROVAL_REJECTED`, `APPROVAL_INVALIDATED`, `EVIDENCE_EXPORTED`, `AI_SENT`, `AI_BLOCKED`, `AI_POLICY_CHANGED`, `USER_CREATED`, `ROLE_CHANGED`, `AUDIT_VERIFIED`, `AUDIT_EXPORTED`, `REAUTH_FAIL`, `PASSWORD_CHANGED`.
+
+검토 완료 조건(2026-12-16 추가): 정적 위험 규칙 "높음"이 1건 이상인 프로그램은 검토자 확인 항목이 3개에서 4개로 늘어난다
+("높음 위험 규칙을 하나씩 확인하고 검증 데이터가 그 경로를 지나는지 봤다"). 서버가 개수를 검사해 모자라면 400. 검토 이력에 `riskHigh` 를 남긴다.
+검증 실행의 증거 해시가 지금 파일과 다르면 그 실행은 "다시 확인 필요"가 되어 승인 조건에 들어가지 않는다. 자세한 내용은 [docs/spec/verification-depth.md](spec/verification-depth.md).
 
 ## 7. 데이터
 
