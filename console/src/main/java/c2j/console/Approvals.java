@@ -27,7 +27,7 @@ final class Approvals {
             "approve", "APPROVAL_APPROVED", "reject", "APPROVAL_REJECTED");
 
     private final Governance gov;
-    private final Workspace ws;
+    final Workspace ws;
     private final Path dir;
 
     Approvals(Governance gov, Workspace ws) {
@@ -41,13 +41,15 @@ final class Approvals {
         }
     }
 
-    record Target(String cobolFile, String cobolSha, String javaFile, String javaSha) {
+    /** 승인 대상. runtimeSha: c2j 런타임 소스 트리 해시 (같은 Java 라도 런타임이 바뀌면 다르게 돈다). */
+    record Target(String cobolFile, String cobolSha, String javaFile, String javaSha, String runtimeSha) {
         Map<String, Object> map() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("cobolFile", cobolFile);
             m.put("cobolSha", cobolSha);
             m.put("javaFile", javaFile);
             m.put("javaSha", javaSha);
+            m.put("runtimeSha", runtimeSha);
             return m;
         }
     }
@@ -55,7 +57,7 @@ final class Approvals {
     Target current(String id) throws IOException {
         Workspace.Source s = ws.source(id);
         return new Target(s.file(), AuditLog.sha256(s.cobol().getBytes(StandardCharsets.ISO_8859_1)), s.javaFile(),
-                s.java() == null ? null : AuditLog.sha256(s.java()));
+                s.java() == null ? null : AuditLog.sha256(s.java()), ws.runtimeSha());
     }
 
     @SuppressWarnings("unchecked")
@@ -100,16 +102,22 @@ final class Approvals {
             }
             Map<String, Object> t = (Map<String, Object>) a.get("target");
             Target cur = current(id);
-            if (t != null && cur.cobolSha().equals(t.get("cobolSha")) && cur.javaSha() != null && cur.javaSha().equals(t.get("javaSha"))) {
+            // 이전 형식의 승인 대상에는 runtimeSha 가 없다: 그때는 런타임 비교를 건너뛴다
+            boolean runtimeSame = t == null || t.get("runtimeSha") == null || t.get("runtimeSha").equals(cur.runtimeSha());
+            if (t != null && cur.cobolSha().equals(t.get("cobolSha")) && cur.javaSha() != null && cur.javaSha().equals(t.get("javaSha"))
+                    && runtimeSame) {
                 continue;
             }
             boolean cobolChanged = t == null || !cur.cobolSha().equals(t.get("cobolSha"));
-            String why = (cobolChanged ? "원본 COBOL" : "변환 Java") + " 해시가 바뀌어 " + label((String) a.get("state")) + " 상태의 승인을 무효로 했습니다.";
+            boolean javaChanged = !cobolChanged && (cur.javaSha() == null || !cur.javaSha().equals(t.get("javaSha")));
+            String what = cobolChanged ? "원본 COBOL" : javaChanged ? "변환 Java" : "c2j 런타임";
+            String key = cobolChanged ? "cobolSha" : javaChanged ? "javaSha" : "runtimeSha";
+            String why = what + " 해시가 바뀌어 " + label((String) a.get("state")) + " 상태의 승인을 무효로 했습니다.";
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("reason", why);
             d.put("beforeState", a.get("state"));
-            d.put("before", t == null ? null : (cobolChanged ? t.get("cobolSha") : t.get("javaSha")));
-            d.put("after", cobolChanged ? cur.cobolSha() : cur.javaSha());
+            d.put("before", t == null ? null : t.get(key));
+            d.put("after", cobolChanged ? cur.cobolSha() : javaChanged ? cur.javaSha() : cur.runtimeSha());
             gov.audit.append("system", "system", "127.0.0.1", "APPROVAL_INVALIDATED", id, "ok", d);
             Map<String, Object> h = new LinkedHashMap<>();
             h.put("at", gov.audit.now());
@@ -123,6 +131,29 @@ final class Approvals {
             a.put("target", cur.map());
             save(id, a);
         }
+    }
+
+    /** 진행 중·확정 승인을 사유와 함께 무효로 돌린다 (비교 예외 규칙 폐기 등). 해당 승인이 없으면 아무것도 하지 않는다. */
+    @SuppressWarnings("unchecked")
+    synchronized void invalidate(String id, String why) throws IOException {
+        Map<String, Object> a = load(id);
+        if (!LIVE.contains(a.get("state"))) {
+            return;
+        }
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("reason", why);
+        d.put("beforeState", a.get("state"));
+        gov.audit.append("system", "system", "127.0.0.1", "APPROVAL_INVALIDATED", id, "ok", d);
+        Map<String, Object> h = new LinkedHashMap<>();
+        h.put("at", gov.audit.now());
+        h.put("actor", "system");
+        h.put("action", "invalidate");
+        h.put("comment", why);
+        h.put("target", a.get("target"));
+        h.put("from", a.get("target"));
+        history(a).add(h);
+        a.put("state", "invalid");
+        save(id, a);
     }
 
     static String label(String state) {
@@ -146,10 +177,15 @@ final class Approvals {
             Map<String, Object> x = new LinkedHashMap<>(r);
             Map<String, Object> det = ws.run(prog, ds);
             x.put("artifactDetails", det.get("artifactDetails"));
+            x.put("coveredByRules", det.get("coveredByRules"));
             x.put("missing", det.get("missing"));
             String js = ws.runJavaSha(prog, ds, id);
             x.put("javaSha", js);
-            x.put("current", t.javaSha() != null && t.javaSha().equals(js));
+            Object ev = r.get("evidence");
+            // 증거 스냅샷이 원본·데이터·런타임 변경(stale)이나 기록 변조(tampered)를 말하면 지금 판정으로 쓰지 않는다
+            boolean evidenceOk = !"stale".equals(ev) && !"tampered".equals(ev);
+            x.put("current", t.javaSha() != null && t.javaSha().equals(js) && evidenceOk);
+            x.put("staleEvidence", !evidenceOk);
             out.add(x);
         }
         return out;
@@ -157,11 +193,31 @@ final class Approvals {
 
     static List<Map<String, Object>> conditions(Target t, List<Map<String, Object>> runs) {
         List<Map<String, Object>> cur = runs.stream().filter(r -> Boolean.TRUE.equals(r.get("current"))).toList();
-        long same = cur.stream().filter(r -> Boolean.TRUE.equals(r.get("allSame"))).count();
+        long strict = cur.stream().filter(r -> Boolean.TRUE.equals(r.get("allSame"))).count();
+        // 승인된 비교 예외 규칙으로 모든 차이가 설명되는 실행도 통과로 센다 (엄격 판정과 따로 표시)
+        long viaRules = cur.stream().filter(r -> !Boolean.TRUE.equals(r.get("allSame")) && Boolean.TRUE.equals(r.get("coveredByRules"))).count();
+        long same = strict + viaRules;
         return List.of(
                 cond(t.javaSha() != null, "변환을 막는 구문 없음", t.javaSha() != null ? "변환 Java 생성됨" : "변환 Java 없음"),
-                cond(!cur.isEmpty(), "현재 변환본으로 검증 실행 1건 이상", cur.size() + "건" + (runs.size() > cur.size() ? " (이전 변환본 실행 " + (runs.size() - cur.size()) + "건 제외)" : "")),
-                cond(!cur.isEmpty() && same == cur.size(), "모든 실행의 산출물이 원본과 같음", same + "/" + cur.size() + "건 같음"));
+                cond(!cur.isEmpty(), "현재 변환본으로 검증 실행 1건 이상", cur.size() + "건" + excluded(runs, cur.size())),
+                cond(!cur.isEmpty() && same == cur.size(), "모든 실행의 산출물이 원본과 같음",
+                        strict + "/" + cur.size() + "건 같음" + (viaRules > 0 ? ", 승인된 비교 예외로 통과 " + viaRules + "건" : "")));
+    }
+
+    private static String excluded(List<Map<String, Object>> runs, int current) {
+        if (runs.size() <= current) {
+            return "";
+        }
+        long stale = runs.stream().filter(r -> Boolean.TRUE.equals(r.get("staleEvidence"))).count();
+        long old = runs.size() - current - stale;
+        List<String> parts = new ArrayList<>();
+        if (old > 0) {
+            parts.add("이전 변환본 실행 " + old + "건");
+        }
+        if (stale > 0) {
+            parts.add("다시 확인 필요 " + stale + "건");
+        }
+        return " (" + String.join(", ", parts) + " 제외)";
     }
 
     private static Map<String, Object> cond(boolean ok, String label, String sub) {
@@ -268,6 +324,12 @@ final class Approvals {
         return Map.of("items", items, "myTurn", mine);
     }
 
+    /** 높음 등급 위험 규칙 건수 (분석하지 못한 프로그램은 0). */
+    int riskHigh(String id) {
+        Map<String, Object> r = ws.risk(id);
+        return r == null ? 0 : ((Number) r.get("high")).intValue();
+    }
+
     synchronized Map<String, Object> detail(Session s, String id) throws IOException {
         sync();
         Target t = current(id);
@@ -284,6 +346,7 @@ final class Approvals {
         out.put("requestTarget", a.get("target"));
         out.put("conditions", conds);
         out.put("runs", runs);
+        out.put("risk", ws.risk(id));
         List<Map<String, Object>> h = new ArrayList<>();
         for (Map<String, Object> e : history(a)) {
             Map<String, Object> x = new LinkedHashMap<>(e);
@@ -330,7 +393,9 @@ final class Approvals {
         if (comment.isEmpty()) {
             throw new Denied(400, "의견을 적어 주세요.");
         }
-        if (action.equals("review") && !(req.get("checks") instanceof List<?> c && c.size() == 3 && c.stream().allMatch(Boolean.TRUE::equals))) {
+        // 높음 위험 규칙이 있으면 "하나씩 확인했다"는 네 번째 확인 항목까지 받아야 한다
+        int needChecks = 3 + (riskHigh(id) > 0 ? 1 : 0);
+        if (action.equals("review") && !(req.get("checks") instanceof List<?> c && c.size() >= needChecks && c.stream().allMatch(Boolean.TRUE::equals))) {
             throw new Denied(400, "검토 확인 항목을 모두 확인해야 검토를 마칠 수 있습니다.");
         }
         gov.reauth(s, Governance.str(req, "password"), id);
@@ -340,6 +405,9 @@ final class Approvals {
         d.put("cobolSha", t.cobolSha());
         if (action.equals("request")) {
             d.put("runs", curRuns);
+        }
+        if (action.equals("review")) {
+            d.put("riskHigh", riskHigh(id));
         }
         if (action.equals("reject")) {
             d.put("reason", comment);

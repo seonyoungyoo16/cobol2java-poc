@@ -45,18 +45,8 @@ ASCII="$CD/data/ASCII"
 W="out/verify/$PROG/$NAME"
 WIN_ROOT="$(cygpath -m "$ROOT" 2>/dev/null || echo "$ROOT")"
 
-# ASSIGN(DD) 이름 → 데이터 파일 이름. 입력 폴더에도 CardDemo 원본에도 없으면 빈 파일.
-# TRANFILE(거래 마스터)·DATEPARM(보고 기간)은 CardDemo ASCII 에 없어 데이터셋 폴더에서만 읽는다.
-data_file() {
-  case "$1" in
-    CARDFILE) echo carddata ;; XREFFILE|CARDXREF) echo cardxref ;; CUSTFILE) echo custdata ;;
-    ACCTFILE) echo acctdata ;; DALYTRAN) echo dailytran ;; TCATBALF) echo tcatbal ;;
-    DISCGRP) echo discgrp ;; TRANTYPE) echo trantype ;; TRANCATG) echo trancatg ;;
-    TRANFILE) echo transact ;; DATEPARM) echo dateparm ;;
-    ACCTMAST) echo acctmast ;;
-    USRSEC) echo usrsec ;; SIGNREQ) echo signreq ;; TAUDIS) echo taudis ;; TFREQ) echo tfreq ;; *) echo "" ;;
-  esac
-}
+# ASSIGN(DD) 이름 → 데이터 파일 이름 (scripts/data-files.sh, boundary.sh 와 같이 쓴다)
+source "$ROOT/scripts/data-files.sh"
 
 rm -rf "$W"
 mkdir -p "$W/input" "$W/cobol" "$W/java"
@@ -73,6 +63,16 @@ done
 [ -n "$SUBSRC" ] && echo "$SUBSRC" > "$W/subsrc.txt"
 SUBPATHS=""
 for s in $SUBS; do SUBPATHS+=" $(sub_src "$s")"; done
+# 증거 스냅샷(evidence.json)용: 이 판정이 기대는 원본 파일 목록. 카피북은 변환기가 실제로 읽은 파일.
+{
+  printf 'program\t%s\n' "$CD/cbl/$PROG.cbl"
+  for sp in $SUBPATHS; do printf 'subprogram\t%s\n' "$sp"; done
+  printf 'harness\t%s\n' harness/cobol/CEE3ABD.cbl
+  [ "$USING" = USING ] && printf 'harness\t%s\n' harness/cobol/RUNPARM.cbl
+} > "$W/evidence-sources.tsv"
+java -cp build/converter c2j.conv.Main deps --src "$CD/cbl/$PROG.cbl" $SUBPATHS "${COPYS[@]}" --out "$W/deps.txt"
+sed 's/^/copybook\t/' "$W/deps.txt" >> "$W/evidence-sources.tsv"
+: > "$W/dataset-files.txt"
 if [ -n "$OPTIONS" ]; then echo "options: $OPTIONS" > "$W/options.txt"; echo "gnucobol: $GC_FLAGS" >> "$W/options.txt"; fi
 echo "$IN" > "$W/input-dir.txt"
 [ -n "$MISSING" ] && echo "$MISSING" > "$W/missing.txt"
@@ -85,12 +85,15 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
   base="$(data_file "$assign")"
   src=""
   if [ -n "$base" ]; then
-    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
+    # ONLY_INPUT=1(운영 수집 데이터): 받은 폴더에 없으면 CardDemo 원본으로 채우지 않고 빈 파일로 둔다
+    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -z "${ONLY_INPUT:-}" ] && [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
   fi
   txt="$W/input/$assign.txt"
   # 바이너리 고정 길이 입력(<이름>.dat, COMP-3·BINARY 가 든 레코드): 줄 단위 변환 없이 그대로 쓴다
   bin=""
   [ -n "$base" ] && [ -f "$IN/$base.dat" ] && bin="$IN/$base.dat"
+  [ -n "$bin" ] && echo "$bin" >> "$W/dataset-files.txt"
+  [ -z "$bin" ] && [ -n "$src" ] && echo "$src" >> "$W/dataset-files.txt"
   if [ -n "$bin" ]; then
     : > "$txt"
   elif [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
@@ -132,6 +135,8 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
   esac
 done < "$SPEC"
 python harness/gen_ksds_utils.py "$SPEC" "$W/cobol/gen"
+# 필드 단위 차이용 레코드 배치 (카피북). OCCURS·REDEFINES 가 있는 레코드는 만들지 않는다 (그 파일은 레코드 단위로만 비교)
+java -cp build/converter c2j.conv.Main layout --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/layout" "${CONV_OPTS[@]}" > /dev/null 2>&1 || true
 
 # 어셈블러 서브프로그램은 harness/cobol 의 COBOL 이식본을 원본·Java 양쪽에 같이 붙인다 (그 프로그램 자체는 검증 대상이 아님)
 STUBS=""
@@ -139,6 +144,7 @@ for s in COBDATFT; do
   grep -q "CALL '$s'" "$CD/cbl/$PROG.cbl" && STUBS+=" $s"
 done
 [ -n "$STUBS" ] && echo "$STUBS" > "$W/stubs.txt"
+for s in $STUBS; do printf 'stub\t%s\n' "harness/cobol/$s.cbl" >> "$W/evidence-sources.tsv"; done
 
 echo "== [1/4] 원본 COBOL 실행 (GnuCOBOL, Docker) — $PROG"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
@@ -176,7 +182,30 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
   ./ksdsunld
   cat load.log
   echo "cobol rc=$(cat rc.txt)"
+  # 커버리지: 같은 입력으로 추적(-ftraceall) 컴파일본을 cov/ 에서 한 번 더 돌린다. 비교 대상 실행은 건드리지 않는다
+  (
+    mkdir -p ../cov && cd ../cov && rm -f ./*
+    if [ "$USING" = USING ]; then
+      cobc -m $POPT -ftraceall $INC -o $PROG.so /proj/$CD/cbl/$PROG.cbl
+      TRUN="../cobol/runparm $PROG $PARM"
+    else
+      cobc -x $POPT -ftraceall $INC -o prog /proj/$CD/cbl/$PROG.cbl
+      TRUN="./prog"
+    fi
+    ../cobol/ksdsload > /dev/null
+    for m in $MISSING; do rm -f "$m.ksds"; done
+    COB_SET_TRACE=Y COB_TRACE_FILE=trace.txt COB_LIBRARY_PATH=.:../cobol FAKETIME="$FIXED_TIME" \
+      LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 $TRUN > /dev/null 2>&1
+    find . -maxdepth 1 -type f ! -name trace.txt -delete
+  ) || echo "coverage trace skipped"
 '
+
+# 커버리지 지도(원본 문단·문장·분기)와 추적을 맞춰 coverage.json 을 만든다. 추적이 없으면 건너뛴다
+if [ -s "$W/cov/trace.txt" ]; then
+  java -cp build/converter c2j.conv.Main coverage-map --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/cov/map.tsv" "${CONV_OPTS[@]}" \
+    && java -cp build/harness c2j.harness.Coverage "$W/cov/map.tsv" "$W/cov/trace.txt" "$W/coverage.json" \
+    || echo "coverage skipped"
+fi
 
 echo "== [2/4] 변환 (COBOL → Java)"
 java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
@@ -190,9 +219,14 @@ for s in $STUBS; do
 done
 javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 
+# 처음 갈라진 곳을 찾을 추적 실행용으로 실행 전 인덱스 파일 상태를 남겨 둔다
+rm -rf "$W/jtrace"; mkdir -p "$W/jtrace"
+for k in "$W"/java/*.ksds; do [ -f "$k" ] && cp "$k" "$W/jtrace/"; done
+
 echo "== [3/4] 변환된 Java 실행 — carddemo.batch.$CLS"
 CP="$(cygpath -w "$ROOT/build/runtime" 2>/dev/null || echo "$ROOT/build/runtime");$(cygpath -w "$ROOT/$W/java/classes" 2>/dev/null || echo "$ROOT/$W/java/classes")"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) CP="${CP//;/:}" ;; esac
+PATHSEP=";"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) CP="${CP//;/:}"; PATHSEP=":" ;; esac
 ARGS=()
 [ "$USING" = USING ] && ARGS=(--parm "$PARM")
 (
@@ -207,4 +241,28 @@ ARGS=()
 )
 
 echo "== [4/4] 산출물 비교"
+set +e
 java -cp build/harness c2j.harness.Compare "$PROG/$NAME" "$W/cobol" "$W/java" "$W/report.md" "${COMPARE[@]}"
+CMP=$?
+set -e
+# 불일치면: 추적 호출을 넣은 Java 를 같은 입력으로 한 번 더 돌려 원본 추적과 실행 순서를 맞춘다 (처음 갈라진 문단·문장)
+if [ "$CMP" -ne 0 ] && [ -s "$W/cov/trace.txt" ] && [ -s "$W/cov/map.tsv" ]; then
+  (
+    set +e
+    java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/jtrace/src" --package carddemo.batch --trace "${CONV_OPTS[@]}" > /dev/null \
+      && javac -encoding UTF-8 -cp "build/runtime$PATHSEP$W/java/classes" -d "$W/jtrace/classes" "$W"/jtrace/src/carddemo/batch/*.java \
+      && (
+        cd "$W/jtrace"
+        for m in $MISSING; do rm -f "$m.ksds"; done
+        env "${JAVA_ENV[@]}" C2J_TRACE=trace.txt C2J_FIXED_TIME="$FIXED_TIME" java -Duser.timezone=UTC \
+          -cp "$(cygpath -w "$ROOT/$W/jtrace/classes" 2>/dev/null || echo "$ROOT/$W/jtrace/classes")$PATHSEP$CP" "carddemo.batch.$CLS" "${ARGS[@]}" > /dev/null 2>&1
+        true
+      ) \
+      && java -cp build/harness c2j.harness.Divergence "$W/cov/map.tsv" "$W/cov/trace.txt" "$W/jtrace/trace.txt" "$W/report.json" "$W/divergence.json"
+  ) || echo "divergence skipped"
+fi
+rm -rf "$W/jtrace" "$W/cov"
+# 증거 스냅샷: 원본·카피북·데이터셋·입력·생성 Java·산출물·런타임 해시를 묶고 봉인한다 (콘솔이 "다시 확인 필요"를 계산)
+IMG_ID="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+java -cp build/harness c2j.harness.Evidence "$W" "$PROG" "$NAME" "$OPTIONS" "$IMG_ID"
+exit $CMP

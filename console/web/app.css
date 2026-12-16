@@ -549,3 +549,88 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .jm-strip .sp { display: none; }
   .jm-frame { height: 64vh; min-height: 360px; }
 }
+
+/* 증거 스냅샷 (동등성 검증 상세) */
+.ev-card .card-head { gap: 12px; }
+.ev-card.stale { border-color: var(--warn-border); }
+.ev-card.tampered { border-color: var(--err-border); }
+.ev-reasons { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.ev-reasons li { display: grid; grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; }
+.ev-reasons li svg { width: 14px; height: 14px; align-self: center; }
+.ev-reasons li.warn svg { color: #ad6800; }
+.ev-reasons li.err svg { color: var(--err); }
+.ev-reasons code { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-kv { grid-template-columns: max-content minmax(0, 1fr); }
+@media (max-width: 640px) { .ev-reasons li { grid-template-columns: 16px minmax(0, 1fr); } .ev-reasons code { grid-column: 2; } }
+
+/* 레코드 분류·필드 차이 */
+.cls-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cls-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line); background: #fff; font-size: 12px; color: var(--text-2); }
+.cls-chip b { color: var(--text); font-weight: 600; }
+.cls-chip.err b { color: var(--err); }
+.cls-chip.warn b { color: #ad6800; }
+.cls-chip.info b { color: var(--primary); }
+.cls-chip.ok b { color: var(--ok); }
+.fld-wrap { margin-top: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
+.fld-t { font-size: 12px; }
+.fld-t td.ell { max-width: 280px; }
+.fld-t td.j { color: var(--err); }
+.rec-fields { grid-column: 1 / -1; margin: 6px 0 2px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow-x: auto; }
+.rec.allowed { background: var(--primary-bg); }
+.rec-fields { font-family: var(--font); white-space: normal; }
+
+/* 원본 커버리지 */
+.cov-ms { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 24px; }
+.cov-m { display: grid; grid-template-columns: 40px 1fr 52px auto; align-items: center; gap: 10px; }
+.cov-l { font-size: 13px; color: var(--text-2); }
+.cov-bar { height: 8px; border-radius: 4px; background: var(--line, #e5e7eb); overflow: hidden; }
+.cov-bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+.cov-v { font-weight: 600; text-align: right; }
+.cov-n { color: var(--text-3); font-size: 12px; }
+.cov-p { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
+.cov-t { margin-top: 12px; width: 100%; border-collapse: collapse; }
+.cov-t th, .cov-t td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line, #eceff3); }
+.cov-t th { font-size: 12px; font-weight: 500; color: var(--text-3); }
+.cov-t th:nth-child(1) { width: 96px; }
+.cov-t th:nth-child(2) { width: 120px; }
+.cov-t th:nth-child(4) { width: 96px; }
+.cov-tg { padding: 0; font-size: 12.5px; white-space: nowrap; align-items: center; }
+.cov-tg input { margin: 0; }
+.code.show-cov .ln.uncov { background: #fff4e5; }
+.code.show-cov .ln.uncov .no { color: #ad6800; background: #ffe7c2; font-weight: 600; }
+.alert > div { min-width: 0; }
+.fld-wrap { max-width: 100%; overflow-x: auto; }
+.rec-fields.rec-line { display: flex; gap: 8px; align-items: center; padding: 2px 0 8px 120px; background: transparent; border: 0; margin: 0; }
+
+/* 처음 갈라진 곳 */
+.dv-head { margin: 0 0 10px; font-weight: 600; }
+.dv-kv dd .sub { color: var(--text-3); }
+.dv-kv .dv-j a { color: var(--err); }
+
+/* 정적 위험 규칙 */
+.risk-score { margin-left: 6px; font-weight: 600; }
+.risk-counts { display: flex; gap: 20px; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.risk-counts b { font-size: 16px; color: var(--text); margin-right: 2px; }
+.risk-t td { vertical-align: top; }
+.risk-msg { white-space: normal; word-break: break-word; min-width: 220px; }
+.bd-v { color: var(--text); background: #f3f5f8; padding: 1px 6px; border-radius: 4px; font-size: 12.5px; }
+/* 운영 데이터 수집·3자 비교 */
+.cap-form { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 12px; }
+.cap-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.cap-form select, .cap-form input { min-width: 180px; max-width: 260px; }
+.cap-steps { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.6; max-width: 900px; }
+.cap-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cap-actions .btn.on { background: var(--accent-weak, #eef3ff); }
+.cap-jcl { margin-top: 10px; padding: 12px 14px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font: 12.5px/1.55 var(--mono, ui-monospace, monospace); overflow-x: auto; white-space: pre; max-height: 420px; }
+.sub-h { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
+.sub-h .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+a.badge-link { text-decoration: none; cursor: pointer; } a.badge-link:hover { filter: brightness(0.95); }
+
+/* NIST 회귀 */
+.nist-meta { margin: -4px 0 14px; }
+.nist-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.nist-grid > .card { margin: 0; }
+.nist-grid + .card { margin-top: 16px; }
+.nist-reason { font-size: 12px; max-width: 72ch; }
+tr.sel > td { background: var(--primary-bg); }
+@media (max-width: 1600px) { .nist-grid { grid-template-columns: minmax(0, 1fr); } }

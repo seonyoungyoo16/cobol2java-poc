@@ -1,5 +1,9 @@
 package c2j.console;
 
+import c2j.harness.Compare;
+import c2j.harness.FieldDiff;
+import c2j.harness.RecordDiff;
+
 import c2j.conv.Catalog;
 import c2j.conv.CobolProgramModel;
 import c2j.conv.DepGraph;
@@ -7,6 +11,7 @@ import c2j.conv.Inventory;
 import c2j.conv.JavaGenerator;
 import c2j.conv.Lexer;
 import c2j.conv.Parser;
+import c2j.conv.RiskRules;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +21,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,6 +51,9 @@ public final class Workspace {
     private final List<Path> sources;
     private final List<Path> copyDirs;
     private final Path runsDir;
+    private final RunEvidence evidence = new RunEvidence();
+    /** 프로그램 → 승인된 비교 규칙 (CompareRules). 콘솔 통제가 꺼져 있으면 없음. */
+    private java.util.function.Function<String, List<Map<String, Object>>> ruleSource = p -> List.of();
     private Map<String, Analysis> programs = Map.of();
     private Catalog catalog = Catalog.empty();
     private Path catalogFile;
@@ -63,6 +73,12 @@ public final class Workspace {
         this.copyDirs = copyDirs;
         this.runsDir = runsDir;
         reload();
+    }
+
+    /** 승인된 비교 예외·마스킹 규칙을 쓴다. */
+    public synchronized Workspace withRules(java.util.function.Function<String, List<Map<String, Object>>> f) {
+        this.ruleSource = f;
+        return this;
     }
 
     /** 한글 설명 카탈로그(console/catalog.ko.tsv)를 쓴다. */
@@ -156,6 +172,9 @@ public final class Workspace {
             p.put("copybooks", new ArrayList<>(m.copybooks));
             p.put("calls", new ArrayList<>(m.calls));
             p.put("blockers", e.convertErrors().size());
+            Map<String, Object> risk = RiskRules.summary(RiskRules.check(m));
+            p.put("risk", risk);
+            p.put("riskScore", risk.get("score"));
             // 막힘 유형(F-07): UNSUPPORTED·PLATFORM·DEFECT, 막는 항목이 없으면 null
             p.put("blockerType", e.blocker() == null ? null : e.blocker().name());
             List<Map<String, Object>> pr = runsByProgram.getOrDefault(en.getKey(), List.of());
@@ -224,6 +243,85 @@ public final class Workspace {
         p.put("title", c == null ? null : c.title());
         p.put("summary", c != null && !c.summary().isEmpty() ? c.summary() : origin);
         p.put("origin", origin);
+    }
+
+    // ---------------------------------------------------------------- 운영(z/OS) 데이터 수집
+
+    /** 이 프로그램을 실행하는 Job JCL (의존성 지도 범위의 JCL 폴더). member → 단계 목록. */
+    public synchronized Map<String, List<String>> captureJobs(String id) throws IOException {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        List<Path> roots = graphScope != null ? graphScope.jcl() : List.of();
+        for (Path r : roots) {
+            if (!Files.isDirectory(r)) {
+                continue;
+            }
+            try (var st = Files.list(r)) {
+                for (Path f : st.filter(x -> x.getFileName().toString().toUpperCase(Locale.ROOT).endsWith(".JCL")).sorted().toList()) {
+                    List<String> steps = c2j.conv.ZosCapture.steps(Files.readAllLines(f, StandardCharsets.ISO_8859_1), id);
+                    if (!steps.isEmpty()) {
+                        out.putIfAbsent(f.getFileName().toString(), steps);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 수집 계획: Job JCL member 의 단계로 실행 전·뒤 스냅샷 JCL 과 수집 폴더 파일을 만든다. */
+    public synchronized Map<String, Object> capture(String id, String member, String step, String hlq, String codepage) throws IOException {
+        Analysis a = programs.get(id);
+        if (a == null || a.entry().model() == null) {
+            throw new NotFound("프로그램을 찾을 수 없습니다: " + id);
+        }
+        Map<String, List<String>> jobs = captureJobs(id);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("program", id);
+        List<Map<String, Object>> js = new ArrayList<>();
+        jobs.forEach((k, v) -> js.add(new LinkedHashMap<>(Map.of("member", k, "steps", v))));
+        out.put("jobs", js);
+        if (jobs.isEmpty()) {
+            return out;
+        }
+        String m = member != null && jobs.containsKey(member) ? member : jobs.keySet().iterator().next();
+        Path file = null;
+        for (Path r : graphScope.jcl()) {
+            if (Files.isRegularFile(r.resolve(m))) {
+                file = r.resolve(m);
+                break;
+            }
+        }
+        if (file == null) {
+            throw new NotFound("JCL 을 찾을 수 없습니다: " + m);
+        }
+        String h = hlq == null || hlq.isBlank() ? "C2JCAPT" : hlq.trim().toUpperCase(Locale.ROOT);
+        c2j.conv.ZosCapture.Plan p;
+        try {
+            p = c2j.conv.ZosCapture.plan(Files.readAllLines(file, StandardCharsets.ISO_8859_1), a.entry().model(), step, h);
+        } catch (IllegalArgumentException e) {
+            throw new Governance.Denied(400, "수집 JCL을 만들 수 없습니다: " + e.getMessage());
+        }
+        out.put("member", m);
+        out.put("job", p.job());
+        out.put("step", p.step());
+        out.put("hlq", h);
+        out.put("codepage", codepage == null || codepage.isBlank() ? "IBM037" : codepage);
+        List<Map<String, Object>> dds = new ArrayList<>();
+        for (c2j.conv.ZosCapture.Dd d : p.dds()) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("dd", d.dd());
+            x.put("dsn", d.dsn() + (d.generation() == null ? "" : "(" + d.generation() + ")"));
+            x.put("organization", d.organization());
+            x.put("role", d.role());
+            x.put("recordLength", d.recordLength());
+            x.put("preDsn", d.role().equals("OUTPUT") ? null : d.preDsn());
+            x.put("postDsn", d.role().equals("INPUT") ? null : d.postDsn());
+            x.put("layout", d.layout() != null);
+            dds.add(x);
+        }
+        out.put("dds", dds);
+        out.put("problems", p.problems());
+        out.put("files", c2j.conv.ZosCapture.files(p, (String) out.get("codepage"), m));
+        return out;
     }
 
     // ---------------------------------------------------------------- 의존성 지도
@@ -381,6 +479,35 @@ public final class Workspace {
         } else {
             out.put("java", null);
         }
+        out.put("coverage", coverageUnion(id));
+        out.put("risk", risk(id));
+        return out;
+    }
+
+    /** 정적 위험 규칙 결과: 요약(점수·등급·건수)과 건별 목록. 분석하지 못한 프로그램은 null. */
+    public synchronized Map<String, Object> risk(String id) {
+        Analysis a = programs.get(id);
+        if (a == null || a.entry().model() == null) {
+            return null;
+        }
+        List<RiskRules.Finding> fs = RiskRules.check(a.entry().model());
+        Map<String, Object> out = new LinkedHashMap<>(RiskRules.summary(fs));
+        String main = a.entry().model().sourceFile;
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (RiskRules.Finding f : fs) {
+            RiskRules.Rule r = RiskRules.RULES.stream().filter(x -> x.id().equals(f.rule())).findFirst().orElseThrow();
+            Map<String, Object> v = new LinkedHashMap<>();
+            v.put("rule", f.rule());
+            v.put("severity", f.severity().name());
+            v.put("title", r.title());
+            v.put("why", r.why());
+            v.put("file", f.file());
+            v.put("line", f.line());
+            v.put("inSource", f.file().equals(main));
+            v.put("message", f.message());
+            list.add(v);
+        }
+        out.put("findings", list);
         return out;
     }
 
@@ -481,6 +608,33 @@ public final class Workspace {
 
     // ---------------------------------------------------------------- 동등성 검증
 
+    /**
+     * NIST COBOL85 회귀 지표 (scripts/nist.sh 가 남긴 &lt;out&gt;/nist/nist.json). 아직 돌리지 않았으면 available=false.
+     * 프로그램별 목록은 거부·다름·컴파일 실패만 남겨 화면에 넘긴다 (같음·제외는 개수로 충분).
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> nist() throws IOException {
+        Path f = runsDir.toAbsolutePath().normalize().getParent().resolve("nist/nist.json");
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!Files.isRegularFile(f)) {
+            out.put("available", false);
+            out.put("command", "scripts/nist.sh");
+            return out;
+        }
+        Map<String, Object> d = (Map<String, Object>) Json.parse(Files.readString(f, StandardCharsets.UTF_8));
+        out.put("available", true);
+        out.putAll(d);
+        List<Object> keep = new ArrayList<>();
+        for (Object o : (List<Object>) d.getOrDefault("programs", List.of())) {
+            Object v = ((Map<String, Object>) o).get("verdict");
+            if (!"SAME".equals(v) && !"EXCLUDED".equals(v)) {
+                keep.add(o);
+            }
+        }
+        out.put("programs", keep);
+        return out;
+    }
+
     public List<Map<String, Object>> runs() throws IOException {
         List<Map<String, Object>> out = new ArrayList<>();
         if (!Files.isDirectory(runsDir)) {
@@ -497,6 +651,9 @@ public final class Workspace {
                         if (Files.isRegularFile(rep) && NAME.matcher(d.getFileName().toString()).matches()) {
                             Map<String, Object> s = summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep));
                             s.put("subprograms", subprograms(d));
+                            Map<String, Object> ev = evidence.check(d, projectRoot());
+                            s.put("evidence", ev.get("state"));
+                            s.put("evidenceReasons", ((List<?>) ev.get("reasons")).size());
                             out.add(s);
                         }
                     }
@@ -599,11 +756,45 @@ public final class Workspace {
         }
     }
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> run(String program, String dataset) throws IOException {
         Path d = runDir(program, dataset);
         Map<String, Object> rep = readReport(d.resolve("report.json"));
         Map<String, Object> out = summary(program, dataset, rep);
-        out.put("artifactDetails", rep.get("artifacts"));
+        List<Map<String, Object>> rules = ruleSource.apply(program);
+        RecordDiff.Allow allow = CompareRules.allow(rules);
+        List<Map<String, Object>> arts = new ArrayList<>();
+        boolean anyDiff = false;
+        boolean covered = true;
+        for (Map<String, Object> a : (List<Map<String, Object>>) rep.get("artifacts")) {
+            Map<String, Object> x = new LinkedHashMap<>(a);
+            String f = (String) a.get("file");
+            if (!Boolean.TRUE.equals(a.get("same"))) {
+                anyDiff = true;
+                if (f.equals("rc.txt")) {
+                    covered = false; // 종료 코드 차이는 규칙으로 받아들이지 않는다
+                } else {
+                    int recLen = a.get("recLen") instanceof Number rl ? rl.intValue() : 0;
+                    List<FieldDiff.Field> layout = layoutOf(program, d, f);
+                    RecordDiff.Summary m = RecordDiff.summarize(f, read(d.resolve("cobol").resolve(f)), read(d.resolve("java").resolve(f)),
+                            recLen, layout, allow);
+                    Set<String> masks = CompareRules.masked(rules, f);
+                    x.put("classes", m.classes());
+                    x.put("fields", fieldsView(m, masks));
+                    x.put("layout", layout != null);
+                    if (!masks.isEmpty()) {
+                        x.put("detail", "(마스킹 규칙이 있는 산출물이라 레코드 원문을 숨겼습니다. 필드별 차이를 보세요)");
+                    }
+                    // 규칙이 실제로 받아들인 차이가 있고 남은 차이가 없을 때만. 다시 읽은 파일에서 차이를 못 찾으면(파일 없음 등) 통과로 치지 않는다
+                    covered &= m.allCovered() && m.allowed() > 0;
+                }
+            }
+            arts.add(x);
+        }
+        out.put("artifactDetails", arts);
+        // 엄격한 판정은 allSame 그대로. 다른 산출물이 모두 승인된 예외 규칙으로 설명되면 coveredByRules
+        out.put("coveredByRules", anyDiff && covered);
+        out.put("rules", rules);
         out.put("files", ddSpec(d.resolve("files.tsv")));
         List<Map<String, Object>> inputs = new ArrayList<>();
         Path in = d.resolve("input");
@@ -626,7 +817,138 @@ public final class Workspace {
         out.put("driver", Files.isRegularFile(driver) ? Files.readString(driver, StandardCharsets.UTF_8).trim() : null);
         Path rc = d.resolve("cobol/rc.txt");
         out.put("rc", Files.isRegularFile(rc) ? Files.readString(rc, StandardCharsets.UTF_8).trim() : null);
+        out.put("evidence", evidence.check(d, projectRoot()));
+        out.put("coverage", coverageOf(d));
+        Path dv = d.resolve("divergence.json");
+        out.put("divergence", Files.isRegularFile(dv) ? Json.parse(Files.readString(dv, StandardCharsets.UTF_8)) : null);
+        for (String[] f : new String[][]{{"threeway", "threeway.json"}, {"zosImport", "zos-import.json"}, {"capture", "capture.json"}}) {
+            Path x = d.resolve(f[1]);
+            out.put(f[0], Files.isRegularFile(x) ? Json.parse(Files.readString(x, StandardCharsets.UTF_8)) : null);
+        }
+        Path bd = d.resolve("boundary.json");
+        out.put("boundary", Files.isRegularFile(bd) ? Json.parse(Files.readString(bd, StandardCharsets.UTF_8)) : null);
         return out;
+    }
+
+    /** 실행 기록의 원본 커버리지(coverage.json, c2j.harness.Coverage). 추적 없이 돈 실행은 null. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> coverageOf(Path runDir) throws IOException {
+        Path f = runDir.resolve("coverage.json");
+        return Files.isRegularFile(f) ? (Map<String, Object>) Json.parse(Files.readString(f, StandardCharsets.UTF_8)) : null;
+    }
+
+    /**
+     * 프로그램의 데이터셋을 모두 합친 원본 커버리지. 다시 확인이 필요한(소스가 바뀐) 실행은 줄 번호가 어긋나므로 뺀다.
+     * 한 데이터셋이라도 지난 문단·문장·갈래는 지난 것으로 센다.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> coverageUnion(String program) throws IOException {
+        List<String> datasets = new ArrayList<>();
+        Set<String> paraMissed = null;
+        Set<String> stmtMissed = null;
+        int stmtTotal = 0;
+        int paraTotal = 0;
+        Map<String, Map<String, Object>> arms = new LinkedHashMap<>();
+        for (Map<String, Object> r : runs()) {
+            if (!program.equals(r.get("program"))) {
+                continue;
+            }
+            Object ev = r.get("evidence");
+            if ("stale".equals(ev) || "tampered".equals(ev)) {
+                continue;
+            }
+            String ds = (String) r.get("dataset");
+            Map<String, Object> c = coverageOf(runDir(program, ds));
+            if (c == null) {
+                continue;
+            }
+            datasets.add(ds);
+            Map<String, Object> pc = (Map<String, Object>) c.get("paragraphs");
+            Map<String, Object> sc = (Map<String, Object>) c.get("statements");
+            paraTotal = ((Number) pc.get("total")).intValue();
+            stmtTotal = ((Number) sc.get("total")).intValue();
+            Set<String> pm = new java.util.LinkedHashSet<>((List<String>) pc.get("missed"));
+            paraMissed = paraMissed == null ? pm : intersect(paraMissed, pm);
+            Set<String> sm = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> x : (List<Map<String, Object>>) sc.get("missed")) {
+                sm.add(x.get("file") + ":" + x.get("line") + ":" + x.get("verb"));
+            }
+            stmtMissed = stmtMissed == null ? sm : intersect(stmtMissed, sm);
+            for (Map<String, Object> d : (List<Map<String, Object>>) ((Map<String, Object>) c.get("branches")).get("decisions")) {
+                for (Map<String, Object> a : (List<Map<String, Object>>) d.get("arms")) {
+                    String k = d.get("file") + ":" + d.get("line") + ":" + d.get("id") + ":" + a.get("label");
+                    Map<String, Object> u = arms.computeIfAbsent(k, kk -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("file", d.get("file"));
+                        m.put("line", d.get("line"));
+                        m.put("verb", d.get("verb"));
+                        m.put("label", a.get("label"));
+                        m.put("armLine", a.get("line"));
+                        m.put("hit", false);
+                        m.put("count", 0L);
+                        return m;
+                    });
+                    long cnt = ((Number) a.get("count")).longValue();
+                    u.put("count", ((Number) u.get("count")).longValue() + cnt);
+                    if (Boolean.TRUE.equals(a.get("hit"))) {
+                        u.put("hit", true);
+                    }
+                }
+            }
+        }
+        if (datasets.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("datasets", datasets);
+        out.put("paragraphs", pct(paraTotal, paraTotal - paraMissed.size(), "missed", List.copyOf(paraMissed)));
+        List<Map<String, Object>> sm = new ArrayList<>();
+        for (String k : stmtMissed) {
+            String[] p = k.split(":");
+            sm.add(Map.of("file", p[0], "line", Integer.parseInt(p[1]), "verb", p[2]));
+        }
+        out.put("statements", pct(stmtTotal, stmtTotal - stmtMissed.size(), "missed", sm));
+        List<Map<String, Object>> notTaken = arms.values().stream().filter(a -> !Boolean.TRUE.equals(a.get("hit"))).toList();
+        out.put("branches", pct(arms.size(), arms.size() - notTaken.size(), "notTaken", notTaken));
+        return out;
+    }
+
+    private static Set<String> intersect(Set<String> a, Set<String> b) {
+        Set<String> r = new java.util.LinkedHashSet<>(a);
+        r.retainAll(b);
+        return r;
+    }
+
+    private static Map<String, Object> pct(int total, int hit, String listName, Object list) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("total", total);
+        m.put("hit", hit);
+        m.put("pct", total == 0 ? 100.0 : Math.round(1000.0 * hit / total) / 10.0);
+        m.put(listName, list);
+        return m;
+    }
+
+    /** 실행 기록의 증거 스냅샷 점검 결과 (RunEvidence). */
+    public Map<String, Object> evidenceOf(String program, String dataset) throws IOException {
+        return evidence.check(runDir(program, dataset), projectRoot());
+    }
+
+    /** 실행 기록의 evidence.json 원문 (증적 패키지에 그대로 넣는다). 없으면 null. */
+    public String evidenceText(String program, String dataset) throws IOException {
+        Path f = runDir(program, dataset).resolve("evidence.json");
+        return Files.isRegularFile(f) ? Files.readString(f, StandardCharsets.UTF_8) : null;
+    }
+
+    /** 실행 기록이 기대는 원본 경로를 푸는 폴더: <루트>/out/verify 의 두 단계 위. */
+    Path projectRoot() {
+        Path r = runsDir.toAbsolutePath().normalize();
+        Path up = r.getParent() == null ? null : r.getParent().getParent();
+        return up == null ? r : up;
+    }
+
+    /** 지금 c2j 런타임 소스 트리 해시 (승인 대상에 남겨, 런타임이 바뀌면 승인을 무효로 돌린다). */
+    public String runtimeSha() throws IOException {
+        return evidence.treeSha(projectRoot().resolve("runtime/src/main/java"));
     }
 
     private static List<Map<String, Object>> ddSpec(Path tsv) throws IOException {
@@ -671,6 +993,10 @@ public final class Workspace {
         int recLen = ((Number) art.get("recLen")).intValue();
         List<byte[]> cobol = split(read(d.resolve("cobol").resolve(file)), recLen);
         List<byte[]> java = split(read(d.resolve("java").resolve(file)), recLen);
+        List<Map<String, Object>> rules = ruleSource.apply(program);
+        RecordDiff.Allow allow = CompareRules.allow(rules);
+        Set<String> masks = CompareRules.masked(rules, file);
+        List<FieldDiff.Field> layout = layoutOf(program, d, file);
         int total = Math.max(cobol.size(), java.size());
         limit = Math.max(1, Math.min(limit, 500));
         from = Math.max(0, from);
@@ -692,10 +1018,30 @@ public final class Workspace {
             }
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("n", i + 1);
-            row.put("cobol", c == null ? null : show(c));
-            row.put("java", j == null ? null : show(j));
+            row.put("cobol", c == null ? null : mask(show(c), layout, masks));
+            row.put("java", j == null ? null : mask(show(j), layout, masks));
             row.put("same", same);
             row.put("diffAt", same || c == null || j == null ? -1 : firstDiff(c, j));
+            if (!same) {
+                RecordDiff.Row r = RecordDiff.row(file, i, c, j, layout, allow);
+                row.put("cls", r.cls());
+                List<Map<String, Object>> fs = new ArrayList<>();
+                for (int k = 0; k < r.changes().size(); k++) {
+                    FieldDiff.Change ch = r.changes().get(k);
+                    boolean hide = masks.contains("*") || masks.contains(ch.field());
+                    Map<String, Object> fm = new LinkedHashMap<>();
+                    fm.put("field", ch.field());
+                    fm.put("offset", ch.offset());
+                    fm.put("length", ch.length());
+                    fm.put("cobol", hide ? MASK : ch.cobol());
+                    fm.put("java", hide ? MASK : ch.java());
+                    fm.put("delta", hide || ch.delta() == null ? null : ch.delta().toPlainString());
+                    fm.put("allowedBy", r.allowedBy().get(k));
+                    fm.put("masked", hide);
+                    fs.add(fm);
+                }
+                row.put("fields", fs);
+            }
             rows.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -705,8 +1051,71 @@ public final class Workspace {
         out.put("diffCount", diffCount);
         out.put("matching", onlyDiff ? diffCount : total);
         out.put("from", from);
+        out.put("layout", layout != null);
+        out.put("masked", new ArrayList<>(masks));
         out.put("rows", rows);
         return out;
+    }
+
+    static final String MASK = "****";
+
+    /** 산출물의 레코드 배치: 실행 폴더 layout/ 에 있으면 그것, 없으면 지금 원본 모델에서 만든다. SYSOUT·rc 는 없음. */
+    List<FieldDiff.Field> layoutOf(String program, Path runDir, String file) throws IOException {
+        if (file.equals("SYSOUT.txt") || file.equals("rc.txt")) {
+            return null;
+        }
+        List<FieldDiff.Field> l = Compare.layoutFor(runDir.resolve("layout"), file);
+        if (l != null) {
+            return l;
+        }
+        Analysis a;
+        synchronized (this) {
+            a = programs.get(program);
+        }
+        if (a == null || a.entry().model() == null) {
+            return null;
+        }
+        String tsv = c2j.conv.Main.layouts(a.entry().model()).get(stripExt(file));
+        return tsv == null ? null : FieldDiff.parse(tsv);
+    }
+
+    private static List<Map<String, Object>> fieldsView(RecordDiff.Summary m, Set<String> masks) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (RecordDiff.FieldStat f : m.fields().subList(0, Math.min(20, m.fields().size()))) {
+            boolean hide = masks.contains("*") || masks.contains(f.field());
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("field", f.field());
+            x.put("count", f.count());
+            x.put("allowed", f.allowed());
+            x.put("firstRecord", f.firstRecord());
+            x.put("cobol", hide ? MASK : f.first().cobol());
+            x.put("java", hide ? MASK : f.first().java());
+            x.put("masked", hide);
+            out.add(x);
+        }
+        return out;
+    }
+
+    /** 마스킹 필드 자리를 * 로 (한 바이트 = 한 글자라 위치가 그대로다). */
+    static String mask(String shown, List<FieldDiff.Field> layout, Set<String> masks) {
+        if (masks.isEmpty()) {
+            return shown;
+        }
+        if (masks.contains("*")) {
+            return "*".repeat(shown.length());
+        }
+        if (layout == null) {
+            return shown;
+        }
+        char[] c = shown.toCharArray();
+        for (FieldDiff.Field f : layout) {
+            if (masks.contains(f.name())) {
+                for (int i = f.offset(); i < Math.min(c.length, f.offset() + f.length()); i++) {
+                    c[i] = '*';
+                }
+            }
+        }
+        return new String(c);
     }
 
     private static byte[] read(Path p) throws IOException {

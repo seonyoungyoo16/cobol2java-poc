@@ -28,6 +28,37 @@ public final class Main {
         Path out = null;
         String pkg = "c2j.generated";
         CompileOptions opts = CompileOptions.DEFAULT;
+        boolean trace = false;
+        Path jcl = null;
+        String step = null;
+        String hlq = "C2JCAPT";
+        String codepage = "IBM037";
+        java.util.Map<String, Path> inputs = new java.util.LinkedHashMap<>();
+        if (cmd.equals("nist-split") || cmd.equals("nist-java")) {
+            // NIST COBOL85 회귀 (scripts/nist.sh): 묶음 나누기, 변환본 변환·컴파일·실행
+            java.util.Map<String, String> a = new java.util.HashMap<>();
+            for (int i = 1; i + 1 < args.length; i += 2) {
+                a.put(args[i], args[i + 1]);
+            }
+            try {
+                if (cmd.equals("nist-split")) {
+                    List<Nist.Prog> ps = Nist.split(Path.of(a.get("--val")), Path.of(a.get("--out")));
+                    System.out.println("nist-split: " + ps.size() + " programs -> " + a.get("--out"));
+                    System.exit(0);
+                }
+                java.util.Set<String> mods = new java.util.LinkedHashSet<>();
+                for (String m : a.getOrDefault("--modules", "").split(",")) {
+                    if (!m.isBlank()) {
+                        mods.add(m.trim().toUpperCase(java.util.Locale.ROOT));
+                    }
+                }
+                System.exit(Nist.runJava(Path.of(a.get("--src")), Path.of(a.get("--out")), Path.of(a.get("--runtime")), mods,
+                        a.getOrDefault("--fixed-time", "2026-12-05 09:30:15"), Integer.parseInt(a.getOrDefault("--threads", "4"))));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                System.exit(1);
+            }
+        }
         if (cmd.equals("options-flags")) {
             // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
             try {
@@ -52,6 +83,15 @@ public final class Main {
                 case "--copy" -> copy.add(Path.of(args[++i]));
                 case "--out" -> out = Path.of(args[++i]);
                 case "--package" -> pkg = args[++i];
+                case "--trace" -> trace = true;
+                case "--jcl" -> jcl = Path.of(args[++i]);
+                case "--step" -> step = args[++i];
+                case "--hlq" -> hlq = args[++i].toUpperCase(java.util.Locale.ROOT);
+                case "--codepage" -> codepage = args[++i];
+                case "--input" -> {
+                    String[] kv = args[++i].split("=", 2);
+                    inputs.put(kv[0], Path.of(kv[1]));
+                }
                 case "--options" -> {
                     try {
                         opts = CompileOptions.parse(args[++i]);
@@ -72,14 +112,38 @@ public final class Main {
         }
         switch (cmd) {
             case "inventory" -> System.exit(inventory(src, copy, out, opts));
-            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts));
+            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts, trace));
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
+            case "deps" -> System.exit(deps(src, copy, out));
+            case "boundary" -> System.exit(boundary(src.get(0), copy, out, opts, inputs));
+            case "capture-jcl" -> System.exit(captureJcl(src.get(0), copy, jcl, step, hlq, codepage, out, opts));
+            case "coverage-map" -> {
+                Lexer lx = new Lexer(copy);
+                lx.lexFile(src.get(0));
+                CobolProgramModel m = Parser.parse(lx, src.get(0).getFileName().toString(), opts);
+                Files.writeString(out, CoverageMap.build(m), StandardCharsets.UTF_8);
+                System.exit(0);
+            }
             default -> {
                 usage();
                 System.exit(1);
             }
         }
+    }
+
+    /** 증거 스냅샷용: 원본이 읽는 카피북 파일 경로를 한 줄에 하나씩 (중복 없이) 쓴다. */
+    static int deps(List<Path> src, List<Path> copy, Path out) throws IOException {
+        java.util.Set<String> paths = new java.util.LinkedHashSet<>();
+        for (Path s : src) {
+            Lexer lx = new Lexer(copy);
+            lx.lexFile(s);
+            for (Path p : lx.copybookPaths().values()) {
+                paths.add(p.toString().replace('\\', '/'));
+            }
+        }
+        Files.writeString(out, paths.isEmpty() ? "" : String.join("\n", paths) + "\n", StandardCharsets.UTF_8);
+        return 0;
     }
 
     private static void usage() {
@@ -166,21 +230,39 @@ public final class Main {
         for (CobolProgramModel.FileDef f : m.files.values()) {
             String assign = f.assign == null ? f.name : f.assign;
             List<String> problems = new ArrayList<>();
-            StringBuilder sb = new StringBuilder("# name\toffset\tlength\tkind\tdigits\tscale\tsigned\n");
-            if (f.records.size() != 1) {
-                problems.add(f.records.size() + " records (01 levels) share the file buffer");
-            } else {
-                layoutItems(f.records.get(0), sb, problems);
-            }
-            if (!problems.isEmpty()) {
+            String tsv = layoutTsv(f, problems);
+            if (tsv == null) {
                 System.err.println(assign + ": layout not generated: " + String.join("; ", problems));
                 bad++;
                 continue;
             }
-            Files.writeString(outDir.resolve(assign + ".layout.tsv"), sb.toString(), StandardCharsets.UTF_8);
+            Files.writeString(outDir.resolve(assign + ".layout.tsv"), tsv, StandardCharsets.UTF_8);
             System.out.println(assign + ": " + outDir.resolve(assign + ".layout.tsv") + " (" + f.recordLength + " bytes)");
         }
         return bad == 0 ? 0 : 2;
+    }
+
+    /** 파일 하나의 레코드 배치 TSV. 만들 수 없으면(01 여러 개, OCCURS, REDEFINES 등) null 이고 이유를 problems 에. */
+    public static String layoutTsv(CobolProgramModel.FileDef f, List<String> problems) {
+        StringBuilder sb = new StringBuilder("# name\toffset\tlength\tkind\tdigits\tscale\tsigned\n");
+        if (f.records.size() != 1) {
+            problems.add(f.records.size() + " records (01 levels) share the file buffer");
+        } else {
+            layoutItems(f.records.get(0), sb, problems);
+        }
+        return problems.isEmpty() ? sb.toString() : null;
+    }
+
+    /** 프로그램의 파일별(ASSIGN 이름) 레코드 배치. 만들 수 없는 파일은 빠진다. */
+    public static java.util.Map<String, String> layouts(CobolProgramModel m) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (CobolProgramModel.FileDef f : m.files.values()) {
+            String tsv = layoutTsv(f, new ArrayList<>());
+            if (tsv != null) {
+                out.put(f.assign == null ? f.name : f.assign, tsv);
+            }
+        }
+        return out;
     }
 
     private static void layoutItems(DataItem d, StringBuilder sb, List<String> problems) {
@@ -250,7 +332,7 @@ public final class Main {
         return null;
     }
 
-    private static void collectOpens(List<Ast.Stmt> list, java.util.Map<String, java.util.Set<String>> modes) {
+    static void collectOpens(List<Ast.Stmt> list, java.util.Map<String, java.util.Set<String>> modes) {
         if (list == null) {
             return;
         }
@@ -296,14 +378,120 @@ public final class Main {
         return convert(source, copy, outDir, pkg, CompileOptions.DEFAULT);
     }
 
+    /**
+     * 운영(z/OS) 데이터 수집: 원 Job 의 프로그램 단계에서 실행 전·뒤 스냅샷 Job(pre.jcl·post.jcl), 받을 파일 목록(capture.json),
+     * FTP 명령(ftp.txt)을 outDir 에 쓴다.
+     */
+    static int captureJcl(Path source, List<Path> copy, Path jcl, String step, String hlq, String codepage, Path outDir,
+                          CompileOptions opts) throws IOException {
+        Lexer lx = new Lexer(copy);
+        lx.lexFile(source);
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
+        ZosCapture.Plan p = ZosCapture.plan(Files.readAllLines(jcl, StandardCharsets.ISO_8859_1), m, step, hlq);
+        for (java.util.Map.Entry<String, String> f : ZosCapture.files(p, codepage, jcl.getFileName().toString()).entrySet()) {
+            Path t = outDir.resolve(f.getKey());
+            Files.createDirectories(t.getParent());
+            Files.writeString(t, f.getValue(), StandardCharsets.UTF_8);
+        }
+        System.out.println("capture-jcl: " + p.job() + " " + p.step() + " " + p.program() + ", " + p.dds().size() + " datasets -> " + outDir);
+        p.problems().forEach(x -> System.out.println("  " + x));
+        return 0;
+    }
+
+    /**
+     * 분기 경계 입력: 입력 파일마다 원본 레코드 뒤에 "첫 레코드에서 한 필드만 바꾼" 레코드를 붙여 outDir 에 쓴다.
+     * 만든 근거는 outDir/boundary.json.
+     */
+    static int boundary(Path source, List<Path> copy, Path outDir, CompileOptions opts, java.util.Map<String, Path> inputs) throws IOException {
+        Lexer lx = new Lexer(copy);
+        lx.lexFile(source);
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
+        List<BoundaryGen.Case> cases = BoundaryGen.generate(m, inputs.keySet());
+        List<BoundaryGen.Pos> uniques = BoundaryGen.uniqueKeys(m, inputs.keySet());
+        Files.createDirectories(outDir);
+        StringBuilder json = new StringBuilder("{\"program\":\"").append(m.programId).append("\",\"cases\":[");
+        int total = 0;
+        for (java.util.Map.Entry<String, Path> in : inputs.entrySet()) {
+            List<String> lines = Files.exists(in.getValue())
+                    ? new ArrayList<>(Files.readAllLines(in.getValue(), StandardCharsets.ISO_8859_1)) : new ArrayList<>();
+            lines.removeIf(String::isEmpty);
+            if (lines.isEmpty()) {
+                continue;
+            }
+            String template = lines.get(0);
+            int n = lines.size();
+            for (BoundaryGen.Case c : cases) {
+                if (!c.file().equals(in.getKey())) {
+                    continue;
+                }
+                StringBuilder rec = new StringBuilder(template);
+                while (rec.length() < c.offset() + c.length()) {
+                    rec.append(' ');
+                }
+                rec.replace(c.offset(), c.offset() + c.length(), c.value());
+                // 쓰기 파일 키로 가는 위치는 레코드마다 다른 값 (바꾼 필드와 겹치면 그대로 둔다)
+                for (BoundaryGen.Pos u : uniques) {
+                    boolean overlaps = u.offset() < c.offset() + c.length() && c.offset() < u.offset() + u.length();
+                    if (u.file().equals(c.file()) && !overlaps) {
+                        rec.replace(u.offset(), u.offset() + u.length(), BoundaryGen.uniqueValue(u.length(), lines.size() - n + 1));
+                    }
+                }
+                lines.add(rec.toString());
+                if (total++ > 0) {
+                    json.append(',');
+                }
+                java.util.Map<String, Object> v = BoundaryGen.view(c);
+                v.put("record", lines.size());
+                json.append(toJson(v));
+            }
+            Files.write(outDir.resolve(in.getValue().getFileName().toString()), lines, StandardCharsets.ISO_8859_1);
+            System.out.println("boundary: " + in.getKey() + " " + n + " + " + (lines.size() - n) + " records -> " + outDir.resolve(in.getValue().getFileName().toString()));
+        }
+        json.append("]}\n");
+        Files.writeString(outDir.resolve("boundary.json"), json, StandardCharsets.UTF_8);
+        return 0;
+    }
+
+    private static String toJson(java.util.Map<String, Object> v) {
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (java.util.Map.Entry<String, Object> e : v.entrySet()) {
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            sb.append('"').append(e.getKey()).append("\":");
+            if (e.getValue() instanceof Number) {
+                sb.append(e.getValue());
+            } else {
+                sb.append('"');
+                for (char c : String.valueOf(e.getValue()).toCharArray()) {
+                    if (c == '"' || c == '\\') {
+                        sb.append('\\').append(c);
+                    } else if (c < 0x20 || c > 0x7e && c < 0xa0 || c == 0xff) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+                sb.append('"');
+            }
+        }
+        return sb.append('}').toString();
+    }
+
     static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts) throws IOException {
+        return convert(source, copy, outDir, pkg, opts, false);
+    }
+
+    static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts, boolean trace) throws IOException {
         Lexer lx = new Lexer(copy);
         lx.lexFile(source);
         CobolProgramModel model = Parser.parse(lx, source.getFileName().toString(), opts);
         for (String w : opts.unverifiable()) {
             System.err.println("convert: note: " + w);
         }
-        JavaGenerator.Result r = new JavaGenerator(model, pkg).generate();
+        JavaGenerator.Result r = new JavaGenerator(model, pkg).traced(trace).generate();
         if (!r.ok()) {
             System.err.println("convert: " + model.programId + " cannot be converted (" + r.errors().size() + " issues)");
             for (String e : r.errors()) {

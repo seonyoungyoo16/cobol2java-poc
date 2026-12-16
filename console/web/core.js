@@ -19,11 +19,13 @@
   };
   App.dataset = (id) => ({
     carddemo: 'CardDemo 원본', edge: '경계값', 'trn-empty': '거래 0건', 'trn-one': '거래 1건',
-    'trn-bytes': '바이트 보존', 'missing-custfile': '고객 파일 없음',
+    'trn-bytes': '바이트 보존', 'missing-custfile': '고객 파일 없음', boundary: '분기 경계 입력', zos: '운영 데이터',
   }[id] || id);
   App.datasetNote = (id) => ({
     carddemo: 'AWS CardDemo 배포 데이터를 그대로 사용',
     edge: '조회 실패·음수·0·없는 키 등 예외 경로를 지나가도록 구성한 데이터',
+    zos: '운영 Job 실행 직전에 뜬 데이터로 원본·변환본을 돌리고 실행 직후 운영 결과와 맞춘 3자 비교',
+    boundary: '원본 조건의 비교 상수·88 값·없는 키에서 자동으로 만든 레코드를 원본 입력 뒤에 붙인 데이터',
     'trn-empty': '일일 거래 파일이 비어 있을 때 파일 끝 직후 처리',
     'trn-one': '일일 거래 1건, 마지막 레코드를 파일 끝 뒤 한 번 더 조회하는 경로',
     'trn-bytes': '한글(UTF-8·EUC-KR), 음수 금액, 제어 바이트, 숫자가 아닌 계좌번호',
@@ -138,6 +140,8 @@
     [/^#\/approvals\/?$/, 'approvals', [], 'approvals'],
     [/^#\/approvals\/([A-Za-z0-9_-]+)$/, 'approval', ['id'], 'approvals'],
     [/^#\/reports\/([A-Za-z0-9_-]+)$/, 'report', ['id'], 'approvals'],
+    [/^#\/rules\/?$/, 'rules', [], 'rules'],
+    [/^#\/nist\/?$/, 'nist', [], 'nist'],
     [/^#\/audit\/?$/, 'audit', [], 'audit'],
     [/^#\/admin\/users\/?$/, 'users', [], 'users'],
     [/^#\/admin\/ai\/?$/, 'aiPolicy', [], 'ai'],

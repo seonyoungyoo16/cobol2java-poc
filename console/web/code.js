@@ -87,6 +87,13 @@
     const blockLines = new Map();
     (p.blockers || []).forEach((b, i) => { if (b.inSource && b.line) { if (!blockLines.has(b.line)) blockLines.set(b.line, []); blockLines.get(b.line).push(i); } });
     const mapped = cobolToJava.size;
+    // 원본 커버리지(모든 데이터셋 합): 어느 데이터셋도 지나지 않은 문장 줄과 갈래
+    const cov = p.coverage;
+    const uncovered = new Set();
+    if (cov) {
+      const main = (p.file || '').split(/[\\/]/).pop();
+      (cov.statements.missed || []).forEach((x) => { if (!x.file || x.file === main) uncovered.add(x.line); });
+    }
 
     main.innerHTML = `
       <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><span>코드 비교</span><span>/</span><span class="mono">${esc(p.id)}</span></div>
@@ -101,6 +108,7 @@
             <span>문단 <b>${n(p.paragraphs)}</b></span>
             <span title="${esc((p.files || []).map((f) => f.dd).join(', '))}">파일 <b>${n((p.files || []).length)}</b></span>
             ${(p.copybooks || []).length ? `<span>COPY <b>${n(p.copybooks.length)}</b></span>` : ''}
+            ${cov ? `<span title="데이터셋 ${esc(cov.datasets.join(', '))}를 합친 원본 커버리지">분기 커버리지 <b>${cov.branches.pct}%</b></span>` : ''}
             ${hasJava ? `<span>대응된 문장 줄 <b>${n(mapped)}</b></span>` : `<span style="color:#ad6800">막는 구문 <b style="color:inherit">${n(p.blockers.length)}</b>건</span>`}
           </div>
         </div>
@@ -122,12 +130,13 @@
       <div class="split" id="split" data-show="cobol">
         <section class="pane" data-pane="cobol" aria-label="COBOL 원본">
           <div class="pane-head">${icon('file')}<span class="path">${esc(p.file)}</span><span class="lang">COBOL</span><span class="sp"></span>
+            ${cov ? `<label class="check cov-tg"><input type="checkbox" id="covToggle" ${query.cov === '1' ? 'checked' : ''}>실행 안 된 줄 <span class="num">${n(uncovered.size)}</span></label>` : ''}
             <label class="input" style="width:118px;height:28px"><input id="goto" inputmode="numeric" placeholder="줄 이동" aria-label="COBOL 줄 번호로 이동"></label>
           </div>
-          <div class="code" id="cobol" tabindex="0">${p.cobol.map((l, i) => {
+          <div class="code ${cov && query.cov === '1' ? 'show-cov' : ''}" id="cobol" tabindex="0">${p.cobol.map((l, i) => {
             const ln = i + 1;
             const h = hiCobol(l);
-            const cls = ['ln', h.cmt ? 'cmt' : '', blockLines.has(ln) ? 'blk' : '', (hasJava && !cobolToJava.has(ln)) || (!hasJava && !blockLines.has(ln)) ? 'nomap' : ''].filter(Boolean).join(' ');
+            const cls = ['ln', h.cmt ? 'cmt' : '', blockLines.has(ln) ? 'blk' : '', uncovered.has(ln) ? 'uncov' : '', (hasJava && !cobolToJava.has(ln)) || (!hasJava && !blockLines.has(ln)) ? 'nomap' : ''].filter(Boolean).join(' ');
             return `<div class="${cls}" data-c="${ln}"><span class="no">${ln}</span><span class="tx">${h.html || ' '}</span></div>`;
           }).join('')}</div>
         </section>
@@ -271,6 +280,9 @@
     aiPane.addEventListener('click', (e) => { if (e.target.closest('[data-ai-close]')) setAi(false); });
     window.addEventListener('hashchange', () => { if (ai) ai.abort(); }, { once: true });
     if (query.ai === '1') setAi(true);
+
+    const covTg = document.getElementById('covToggle');
+    if (covTg) covTg.addEventListener('change', () => document.getElementById('cobol').classList.toggle('show-cov', covTg.checked));
 
     const cj = document.getElementById('copyJava');
     if (cj) cj.addEventListener('click', () => App.copy(p.java.join('\n'), 'Java 코드'));

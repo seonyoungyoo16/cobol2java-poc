@@ -20,6 +20,7 @@ public final class Lexer {
     private final List<Path> copyDirs;
     private final List<Token> out = new ArrayList<>();
     private final Set<String> copybooks = new LinkedHashSet<>();
+    private final java.util.Map<String, Path> copybookPaths = new java.util.LinkedHashMap<>();
     private final List<String> problems = new ArrayList<>();
     private int sourceLines;
 
@@ -33,6 +34,11 @@ public final class Lexer {
 
     public Set<String> copybooks() {
         return copybooks;
+    }
+
+    /** 실제로 읽은 카피북 파일 (이름 → 경로). 증거 스냅샷이 해시를 남긴다. */
+    public java.util.Map<String, Path> copybookPaths() {
+        return copybookPaths;
     }
 
     public List<String> problems() {
@@ -81,6 +87,7 @@ public final class Lexer {
                     problems.add(t.where() + " COPY nesting too deep: " + name);
                 } else {
                     copybooks.add(name);
+                    copybookPaths.putIfAbsent(name, book);
                     List<Token> inner = lexText(Files.readString(book, StandardCharsets.ISO_8859_1), book.getFileName().toString(), false, replacements);
                     out.addAll(expandCopies(inner, depth + 1));
                 }
@@ -413,6 +420,12 @@ public final class Lexer {
                     j++;
                 }
                 String pic = s.substring(i, j);
+                if (pic.equalsIgnoreCase("IS")) {
+                    // PICTURE IS 999V99: IS 는 낱말로 두고 다음 덩어리를 PIC 문자열로 읽는다
+                    toks.add(new Token(Token.Kind.WORD, "IS", file, line));
+                    i = j;
+                    continue;
+                }
                 boolean period = pic.endsWith(".") && pic.length() > 1;
                 if (period) {
                     pic = pic.substring(0, pic.length() - 1);

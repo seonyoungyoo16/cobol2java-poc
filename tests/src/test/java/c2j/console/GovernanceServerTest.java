@@ -82,7 +82,7 @@ class GovernanceServerTest {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("comment", comment);
         m.put("password", GovKit.PW);
-        m.put("checks", checks ? List.of(true, true, true) : List.of());
+        m.put("checks", checks ? List.of(true, true, true, true) : List.of());
         return m;
     }
 
@@ -231,6 +231,11 @@ class GovernanceServerTest {
         assertEquals(1L, qa.json("/api/approvals").get("myTurn"));
         assertEquals(403, dev.post("/api/approvals/CBTRN01C/review", act("셀프 검토", true)).statusCode(), "developer cannot review");
         assertEquals(400, qa.post("/api/approvals/CBTRN01C/review", act("체크 없이", false)).statusCode(), "checklist is required");
+        // CBTRN01C 에는 높음 위험 규칙(정수부 잘림 MOVE)이 있어 기본 세 항목만으로는 검토를 마칠 수 없다
+        assertTrue(((Number) ((Map<String, Object>) qa.json("/api/approvals/CBTRN01C").get("risk")).get("high")).intValue() > 0);
+        Map<String, Object> three = act("세 항목만", true);
+        three.put("checks", List.of(true, true, true));
+        assertEquals(400, qa.post("/api/approvals/CBTRN01C/review", three).statusCode(), "high-risk findings need the 4th check");
         assertEquals("reviewed", qa.ok("/api/approvals/CBTRN01C/review", act("정상·경계 경로 확인", true)).get("state"));
         assertEquals(403, qa.post("/api/approvals/CBTRN01C/approve", act("승인", false)).statusCode(), "reviewer cannot approve");
         assertEquals(400, ap.post("/api/approvals/CBTRN01C/reject", act("짧음", false)).statusCode(), "reject reason is 10+ chars");
@@ -255,7 +260,7 @@ class GovernanceServerTest {
                 files.put(e.getName(), in.readAllBytes());
             }
         }
-        assertEquals(List.of("target.json", "approvals.json", "runs.json", "audit-excerpt.jsonl", "evidence.html", "manifest.sha256"), List.copyOf(files.keySet()));
+        assertEquals(List.of("target.json", "approvals.json", "runs.json", "audit-excerpt.jsonl", "compare-rules.json", "evidence.html", "manifest.sha256"), List.copyOf(files.keySet()));
         String manifest = new String(files.get("manifest.sha256"), StandardCharsets.UTF_8);
         for (String line : manifest.strip().split("\n")) {
             String[] p = line.split("  ");
