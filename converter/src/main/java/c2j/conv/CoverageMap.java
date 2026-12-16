@@ -10,7 +10,7 @@ import java.util.List;
  * <pre>
  * # program  PROGRAM-ID
  * P  문단이름  파일  줄
- * S  파일  줄  동사
+ * S  파일  줄  동사  [산출물]   (DISPLAY → SYSOUT, WRITE·REWRITE → 파일 ASSIGN 이름: 차이 레코드를 쓴 문장을 찾는 데 쓴다)
  * B  결정ID  고리파일  고리줄  고리동사  갈래이름  첫문장파일  첫문장줄  첫문장동사    (빈 갈래는 첫 문장 칸이 -)
  * </pre>
  * 분기(결정)는 IF 참/거짓, EVALUATE 의 WHEN 갈래와 WHEN OTHER, AT END·INVALID KEY·SIZE ERROR·OVERFLOW·EXCEPTION 의 두 갈래다.
@@ -18,13 +18,15 @@ import java.util.List;
  */
 public final class CoverageMap {
     private final StringBuilder sb = new StringBuilder();
+    private final CobolProgramModel m;
     private int decisions;
 
-    private CoverageMap() {
+    private CoverageMap(CobolProgramModel m) {
+        this.m = m;
     }
 
     public static String build(CobolProgramModel m) {
-        CoverageMap c = new CoverageMap();
+        CoverageMap c = new CoverageMap(m);
         c.sb.append("# program\t").append(m.programId == null ? "" : m.programId).append('\n');
         for (Ast.Paragraph p : m.paragraphs) {
             c.sb.append("P\t").append(p.name()).append('\t').append(p.at().file()).append('\t').append(p.at().line()).append('\n');
@@ -45,7 +47,12 @@ public final class CoverageMap {
                 walk(st.body());
                 continue;
             }
-            sb.append("S\t").append(s.at().file()).append('\t').append(s.at().line()).append('\t').append(verb(s)).append('\n');
+            sb.append("S\t").append(s.at().file()).append('\t').append(s.at().line()).append('\t').append(verb(s));
+            String target = target(s);
+            if (target != null) {
+                sb.append('\t').append(target);
+            }
+            sb.append('\n');
             branches(s);
             children(s);
         }
@@ -156,6 +163,32 @@ public final class CoverageMap {
                 }
             }
         }
+    }
+
+    /** 이 문장이 쓰는 산출물 (비교 파일 이름의 앞부분). */
+    private String target(Ast.Stmt s) {
+        DataItem rec = switch (s) {
+            case Ast.Display d -> null;
+            case Ast.Write w -> w.record();
+            case Ast.Rewrite w -> w.record();
+            default -> null;
+        };
+        if (s instanceof Ast.Display d) {
+            return d.noAdvancing() ? "SYSOUT+" : "SYSOUT";
+        }
+        if (rec == null) {
+            return null;
+        }
+        DataItem root = rec;
+        while (root.parent != null) {
+            root = root.parent;
+        }
+        for (CobolProgramModel.FileDef f : m.files.values()) {
+            if (f.records.contains(root) && f.assign != null) {
+                return f.assign;
+            }
+        }
+        return null;
     }
 
     private static <T> List<T> nz(List<T> l) {

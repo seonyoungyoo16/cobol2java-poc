@@ -33,7 +33,10 @@ public final class Coverage {
     public record Para(String name, String file, int line) {
     }
 
-    public record Stmt(String file, int line, String verb) {
+    public record Stmt(String file, int line, String verb, String target) {
+        public Stmt(String file, int line, String verb) {
+            this(file, line, verb, null);
+        }
     }
 
     public record Arm(String decision, String file, int line, String verb, String label, Stmt first) {
@@ -88,7 +91,7 @@ public final class Coverage {
             switch (c[0]) {
                 case "# program" -> program = c.length > 1 ? c[1].trim() : "";
                 case "P" -> paras.add(new Para(c[1], c[2], Integer.parseInt(c[3])));
-                case "S" -> stmts.add(new Stmt(c[1], Integer.parseInt(c[2]), c[3]));
+                case "S" -> stmts.add(new Stmt(c[1], Integer.parseInt(c[2]), c[3], c.length > 4 ? c[4] : null));
                 case "B" -> arms.add(new Arm(c[1], c[2], Integer.parseInt(c[3]), c[4], c[5],
                         "-".equals(c[6]) ? null : new Stmt(c[6], Integer.parseInt(c[7]), c[8])));
                 default -> {
