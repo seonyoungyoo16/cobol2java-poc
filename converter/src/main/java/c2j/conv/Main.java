@@ -76,6 +76,13 @@ public final class Main {
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
             case "deps" -> System.exit(deps(src, copy, out));
+            case "coverage-map" -> {
+                Lexer lx = new Lexer(copy);
+                lx.lexFile(src.get(0));
+                CobolProgramModel m = Parser.parse(lx, src.get(0).getFileName().toString(), opts);
+                Files.writeString(out, CoverageMap.build(m), StandardCharsets.UTF_8);
+                System.exit(0);
+            }
             default -> {
                 usage();
                 System.exit(1);

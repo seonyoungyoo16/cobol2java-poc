@@ -191,7 +191,31 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
   ./ksdsunld
   cat load.log
   echo "cobol rc=$(cat rc.txt)"
+  # 커버리지: 같은 입력으로 추적(-ftraceall) 컴파일본을 cov/ 에서 한 번 더 돌린다. 비교 대상 실행은 건드리지 않는다
+  (
+    mkdir -p ../cov && cd ../cov && rm -f ./*
+    if [ "$USING" = USING ]; then
+      cobc -m $POPT -ftraceall $INC -o $PROG.so /proj/$CD/cbl/$PROG.cbl
+      TRUN="../cobol/runparm $PROG $PARM"
+    else
+      cobc -x $POPT -ftraceall $INC -o prog /proj/$CD/cbl/$PROG.cbl
+      TRUN="./prog"
+    fi
+    ../cobol/ksdsload > /dev/null
+    for m in $MISSING; do rm -f "$m.ksds"; done
+    COB_SET_TRACE=Y COB_TRACE_FILE=trace.txt COB_LIBRARY_PATH=.:../cobol FAKETIME="$FIXED_TIME" \
+      LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 $TRUN > /dev/null 2>&1
+    find . -maxdepth 1 -type f ! -name trace.txt -delete
+  ) || echo "coverage trace skipped"
 '
+
+# 커버리지 지도(원본 문단·문장·분기)와 추적을 맞춰 coverage.json 을 만든다. 추적이 없으면 건너뛴다
+if [ -s "$W/cov/trace.txt" ]; then
+  java -cp build/converter c2j.conv.Main coverage-map --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/cov/map.tsv" "${CONV_OPTS[@]}" \
+    && java -cp build/harness c2j.harness.Coverage "$W/cov/map.tsv" "$W/cov/trace.txt" "$W/coverage.json" \
+    || echo "coverage skipped"
+  rm -f "$W/cov/trace.txt"
+fi
 
 echo "== [2/4] 변환 (COBOL → Java)"
 java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
