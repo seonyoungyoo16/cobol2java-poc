@@ -98,6 +98,7 @@
           <span class="gate-label">동등성 판정</span>
           <span class="gate-state">${icon(r.allSame ? 'check' : 'x')}${r.allSame ? '통과' : '불일치'}</span>
           <span class="gate-sub">${r.allSame ? `산출물 ${n(arts.length)}개 모두 바이트 단위로 같습니다` : `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다릅니다`}<br>비교 레코드 <span class="num">${n(recTotal)}</span>개</span>
+          ${!r.allSame && r.coveredByRules ? `<span class="badge info" style="margin-top:8px">${icon('filter')}승인된 비교 예외로 통과</span>` : ''}
         </div>
         <div class="prints">${arts.map((a) => `
           <div class="print">
@@ -115,6 +116,8 @@
       <div class="alert err" style="margin-top:12px">${icon('alert')}<div>
         <b>${esc(a.file)} — ${a.diffRecord > 0 ? `${n(a.diffRecord)}번째 레코드의 ${n(a.diffOffsetInRecord + 1)}번째 바이트부터 다릅니다` : '한쪽 산출물이 없습니다'}</b>
         <p>원본 ${n(a.records)}건 · 변환본 ${n(a.javaRecords)}건 (파일 위치 ${n(a.diffFileOffset)})</p>
+        ${classChips(a.classes)}
+        ${fieldTable(a)}
         <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
 
       ${evidenceCard(r.evidence)}
@@ -172,7 +175,11 @@
       } else {
         recs.innerHTML = `<div class="recs">${d.rows.map((row) => row.same
           ? `<div class="rec same"><span class="rn">${n(row.n)}</span><span class="rs">같음</span><span class="rt">${esc(row.cobol)}</span></div>`
-          : `<div class="rec diff"><span class="rn">${n(row.n)}</span><span class="rs">원본</span><span class="rt">${markAt(row.cobol, row.diffAt)}</span><span class="rs">변환본</span><span class="rt j">${markAt(row.java, row.diffAt)}</span></div>`).join('')}</div>`;
+          : `<div class="rec diff ${row.cls === 'allowed' ? 'allowed' : ''}"><span class="rn">${n(row.n)}</span><span class="rs">원본</span><span class="rt">${markAt(row.cobol, row.diffAt)}</span><span class="rs">변환본</span><span class="rt j">${markAt(row.java, row.diffAt)}</span>${recFields(row)}</div>`).join('')}</div>`;
+        recs.querySelectorAll('[data-propose]').forEach((b) => b.addEventListener('click', () => App.proposeRule({
+          program: r.program, file: state.file, field: b.dataset.propose, numeric: b.dataset.numeric === '1',
+          onDone: () => App.toast('비교 규칙을 제안했습니다. 비교 규칙 화면에서 승인되면 반영됩니다.'),
+        })));
       }
       const end = Math.min(d.from + d.rows.length, d.matching);
       foot.innerHTML = `<span>${d.matching ? `${n(d.from + 1)}–${n(end)}` : '0'} / ${n(d.matching)}${state.onlyDiff ? ` (전체 ${n(d.total)}개 중 다른 레코드)` : '개 레코드'}${d.recLen ? ` · 레코드 길이 ${n(d.recLen)}` : ' · 줄 단위'}</span>
@@ -197,6 +204,31 @@
     }));
     load();
   };
+
+  const CLS = [['same', '완전 일치', 'ok'], ['partial', '부분 일치', 'err'], ['allowed', '승인된 예외', 'info'], ['cobolOnly', '원본에만', 'warn'], ['javaOnly', '변환본에만', 'warn']];
+  function classChips(c) {
+    if (!c) return '';
+    return `<div class="cls-chips" aria-label="레코드 분류">${CLS.filter(([k]) => k === 'same' || c[k]).map(([k, label, cls]) => `<span class="cls-chip ${cls}"><span>${label}</span><b class="num">${n(c[k])}</b></span>`).join('')}</div>`;
+  }
+  function fieldTable(a) {
+    if (!a.fields || !a.fields.length) return '';
+    return `<div class="table-wrap fld-wrap"><table class="t fld-t">
+      <thead><tr><th>${a.layout ? '필드' : '단위'}</th><th class="r">다른 레코드</th><th class="r hide-sm">처음</th><th>원본</th><th>변환본</th><th class="hide-sm">예외</th></tr></thead>
+      <tbody>${a.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="r num">${n(f.count)}</td><td class="r num hide-sm">${n(f.firstRecord)}</td>
+        <td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
+        <td class="hide-sm nowrap">${f.allowed ? `<span class="badge info">${n(f.allowed)}건 허용</span>` : '<span class="sub">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${a.layout ? '' : '<p class="sub" style="margin:6px 0 0">이 산출물은 카피북 레코드 배치를 만들 수 없어(줄 단위·OCCURS·REDEFINES) 레코드 전체로 비교합니다.</p>'}`;
+  }
+  function recFields(row) {
+    if (!row.fields || !row.fields.length) return '';
+    const can = App.canProposeRule();
+    return `<div class="rec-fields"><table class="t fld-t">
+      <thead><tr><th>필드</th><th>원본</th><th>변환본</th><th class="r hide-sm">차이</th><th>판정</th>${can ? '<th><span class="vh">규칙</span></th>' : ''}</tr></thead>
+      <tbody>${row.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
+        <td class="r num hide-sm">${f.delta != null ? esc(f.delta) : '<span class="sub">—</span>'}</td>
+        <td class="nowrap">${f.allowedBy ? `<span class="badge info" title="승인된 비교 규칙">예외 ${esc(f.allowedBy)}</span>` : '<span class="badge err">다름</span>'}</td>
+        ${can ? `<td class="nowrap">${f.allowedBy || f.masked ? '' : `<button class="btn sm" type="button" data-propose="${esc(f.field)}" data-numeric="${f.delta != null ? 1 : 0}">규칙 제안</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  }
 
   function evidenceCard(ev) {
     if (!ev) return '';

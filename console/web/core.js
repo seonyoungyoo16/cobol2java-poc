@@ -138,6 +138,7 @@
     [/^#\/approvals\/?$/, 'approvals', [], 'approvals'],
     [/^#\/approvals\/([A-Za-z0-9_-]+)$/, 'approval', ['id'], 'approvals'],
     [/^#\/reports\/([A-Za-z0-9_-]+)$/, 'report', ['id'], 'approvals'],
+    [/^#\/rules\/?$/, 'rules', [], 'rules'],
     [/^#\/audit\/?$/, 'audit', [], 'audit'],
     [/^#\/admin\/users\/?$/, 'users', [], 'users'],
     [/^#\/admin\/ai\/?$/, 'aiPolicy', [], 'ai'],

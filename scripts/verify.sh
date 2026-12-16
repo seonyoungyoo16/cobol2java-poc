@@ -144,6 +144,8 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
   esac
 done < "$SPEC"
 python harness/gen_ksds_utils.py "$SPEC" "$W/cobol/gen"
+# 필드 단위 차이용 레코드 배치 (카피북). OCCURS·REDEFINES 가 있는 레코드는 만들지 않는다 (그 파일은 레코드 단위로만 비교)
+java -cp build/converter c2j.conv.Main layout --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/layout" "${CONV_OPTS[@]}" > /dev/null 2>&1 || true
 
 # 어셈블러 서브프로그램은 harness/cobol 의 COBOL 이식본을 원본·Java 양쪽에 같이 붙인다 (그 프로그램 자체는 검증 대상이 아님)
 STUBS=""

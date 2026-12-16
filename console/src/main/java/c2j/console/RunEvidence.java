@@ -183,7 +183,9 @@ final class RunEvidence {
         long size = Files.size(k);
         FileTime mt = Files.getLastModifiedTime(k);
         Stamp s = cache.get(k);
-        if (s != null && s.size() == size && s.mtime().equals(mt)) {
+        // 방금(2초 안) 바뀐 파일은 수정 시각 해상도 안에서 다시 바뀔 수 있어 캐시를 믿지 않는다 (git 의 racy-clean 과 같은 이유)
+        boolean racy = System.currentTimeMillis() - mt.toMillis() < 2000;
+        if (s != null && !racy && s.size() == size && s.mtime().equals(mt)) {
             return s.sha();
         }
         String sha = Evidence.sha(Files.readAllBytes(k));

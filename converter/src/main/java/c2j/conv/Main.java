@@ -181,21 +181,39 @@ public final class Main {
         for (CobolProgramModel.FileDef f : m.files.values()) {
             String assign = f.assign == null ? f.name : f.assign;
             List<String> problems = new ArrayList<>();
-            StringBuilder sb = new StringBuilder("# name\toffset\tlength\tkind\tdigits\tscale\tsigned\n");
-            if (f.records.size() != 1) {
-                problems.add(f.records.size() + " records (01 levels) share the file buffer");
-            } else {
-                layoutItems(f.records.get(0), sb, problems);
-            }
-            if (!problems.isEmpty()) {
+            String tsv = layoutTsv(f, problems);
+            if (tsv == null) {
                 System.err.println(assign + ": layout not generated: " + String.join("; ", problems));
                 bad++;
                 continue;
             }
-            Files.writeString(outDir.resolve(assign + ".layout.tsv"), sb.toString(), StandardCharsets.UTF_8);
+            Files.writeString(outDir.resolve(assign + ".layout.tsv"), tsv, StandardCharsets.UTF_8);
             System.out.println(assign + ": " + outDir.resolve(assign + ".layout.tsv") + " (" + f.recordLength + " bytes)");
         }
         return bad == 0 ? 0 : 2;
+    }
+
+    /** 파일 하나의 레코드 배치 TSV. 만들 수 없으면(01 여러 개, OCCURS, REDEFINES 등) null 이고 이유를 problems 에. */
+    public static String layoutTsv(CobolProgramModel.FileDef f, List<String> problems) {
+        StringBuilder sb = new StringBuilder("# name\toffset\tlength\tkind\tdigits\tscale\tsigned\n");
+        if (f.records.size() != 1) {
+            problems.add(f.records.size() + " records (01 levels) share the file buffer");
+        } else {
+            layoutItems(f.records.get(0), sb, problems);
+        }
+        return problems.isEmpty() ? sb.toString() : null;
+    }
+
+    /** 프로그램의 파일별(ASSIGN 이름) 레코드 배치. 만들 수 없는 파일은 빠진다. */
+    public static java.util.Map<String, String> layouts(CobolProgramModel m) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (CobolProgramModel.FileDef f : m.files.values()) {
+            String tsv = layoutTsv(f, new ArrayList<>());
+            if (tsv != null) {
+                out.put(f.assign == null ? f.name : f.assign, tsv);
+            }
+        }
+        return out;
     }
 
     private static void layoutItems(DataItem d, StringBuilder sb, List<String> problems) {
