@@ -11,6 +11,7 @@ import c2j.conv.Inventory;
 import c2j.conv.JavaGenerator;
 import c2j.conv.Lexer;
 import c2j.conv.Parser;
+import c2j.conv.RiskRules;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -170,6 +171,9 @@ public final class Workspace {
             p.put("copybooks", new ArrayList<>(m.copybooks));
             p.put("calls", new ArrayList<>(m.calls));
             p.put("blockers", e.convertErrors().size());
+            Map<String, Object> risk = RiskRules.summary(RiskRules.check(m));
+            p.put("risk", risk);
+            p.put("riskScore", risk.get("score"));
             // 막힘 유형(F-07): UNSUPPORTED·PLATFORM·DEFECT, 막는 항목이 없으면 null
             p.put("blockerType", e.blocker() == null ? null : e.blocker().name());
             List<Map<String, Object>> pr = runsByProgram.getOrDefault(en.getKey(), List.of());
@@ -396,6 +400,34 @@ public final class Workspace {
             out.put("java", null);
         }
         out.put("coverage", coverageUnion(id));
+        out.put("risk", risk(id));
+        return out;
+    }
+
+    /** 정적 위험 규칙 결과: 요약(점수·등급·건수)과 건별 목록. 분석하지 못한 프로그램은 null. */
+    public synchronized Map<String, Object> risk(String id) {
+        Analysis a = programs.get(id);
+        if (a == null || a.entry().model() == null) {
+            return null;
+        }
+        List<RiskRules.Finding> fs = RiskRules.check(a.entry().model());
+        Map<String, Object> out = new LinkedHashMap<>(RiskRules.summary(fs));
+        String main = a.entry().model().sourceFile;
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (RiskRules.Finding f : fs) {
+            RiskRules.Rule r = RiskRules.RULES.stream().filter(x -> x.id().equals(f.rule())).findFirst().orElseThrow();
+            Map<String, Object> v = new LinkedHashMap<>();
+            v.put("rule", f.rule());
+            v.put("severity", f.severity().name());
+            v.put("title", r.title());
+            v.put("why", r.why());
+            v.put("file", f.file());
+            v.put("line", f.line());
+            v.put("inSource", f.file().equals(main));
+            v.put("message", f.message());
+            list.add(v);
+        }
+        out.put("findings", list);
         return out;
     }
 
