@@ -216,7 +216,7 @@
             <td data-col="statements" class="r hide-sm hide-lg">${n(p.statements)}</td>
             <td data-col="files" class="r hide-sm hide-lg" title="${esc(files.map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${files.length ? n(files.length) : '<span class="muted">—</span>'}</td>
             <td data-col="blockers" class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
-            <td data-col="risk" class="hide-sm nowrap">${p.risk ? `<a href="#/approvals/${esc(p.id)}" title="높음 ${n(p.risk.high)} · 보통 ${n(p.risk.medium)} · 낮음 ${n(p.risk.low)}">${App.riskBadge(p.risk.grade, p.risk.score)}</a>` : '<span class="muted">—</span>'}</td>
+            <td data-col="risk" class="hide-sm nowrap">${p.risk ? App.riskBadge(p.risk.grade, p.risk.score, `#/approvals/${p.id}`, `높음 ${n(p.risk.high)} · 보통 ${n(p.risk.medium)} · 낮음 ${n(p.risk.low)}`) : '<span class="muted">—</span>'}</td>
             <td data-col="runs" class="hide-sm nowrap">${p.runs ? `<a href="#/runs?program=${esc(p.id)}">${n(p.runs)}회</a>` : '<span class="muted">미검증</span>'}</td>
             <td data-col="act" class="hide-sm nowrap">${a && a.state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적 보기</a>` : a && a.state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인 처리</a>` : '<span class="muted">—</span>'}</td>
           </tr>`;
