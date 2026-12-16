@@ -123,6 +123,7 @@
       ${divergenceCard(r.divergence, r.program)}
       ${evidenceCard(r.evidence)}
       ${App.coverageCard(r.coverage, r.program, '이 데이터셋')}
+      ${boundaryCard(r.boundary, r.program)}
 
       <div class="grid-2" style="margin-top:16px">
         <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
@@ -266,6 +267,21 @@
           : `<p class="cov-p">${icon('check')}모든 갈래를 한 번 이상 지났습니다.</p>`}
       </div></section>`;
   };
+
+  /** 분기 경계 입력: 자동으로 만든 레코드와 그 근거(원본 조건 줄). */
+  function boundaryCard(bd, program) {
+    if (!bd || !bd.cases) return '';
+    const cases = bd.cases;
+    return `<section class="card" style="margin-top:12px" aria-label="분기 경계 입력">
+      <div class="card-head"><h2>자동으로 만든 경계 입력 <span class="hint">입력 첫 레코드에서 한 필드만 바꾼 레코드 ${n(cases.length)}건 · 원본 레코드 뒤에 붙임</span></h2></div>
+      <div class="card-body">${cases.length ? `<div class="table-wrap"><table class="t bd-t">
+        <thead><tr><th class="r">레코드</th><th>필드</th><th>넣은 값</th><th>근거</th><th>원본 조건</th></tr></thead>
+        <tbody>${cases.map((c) => `<tr><td class="r num">${n(c.record)}</td><td class="mono nowrap">${esc(c.field)}</td>
+          <td class="nowrap"><code class="bd-v" title="공백은 · 로 표시">${esc(c.value).replace(/ /g, '·')}</code></td><td>${esc(c.reason)}</td>
+          <td class="nowrap"><a class="btn sm" href="#/programs/${esc(program)}?line=${c.line}">${n(c.line)}행</a></td></tr>`).join('')}</tbody></table></div>
+        <p class="cov-p">여러 필드를 함께 바꿔야 하는 조건, 인덱스 파일 쪽 데이터를 바꿔야 하는 갈래, 계산 결과에 대한 조건은 자동으로 만들지 않습니다.</p>`
+        : '<p class="cov-p">입력 필드를 상수와 비교하는 조건을 찾지 못해 만든 레코드가 없습니다.</p>'}</div></section>`;
+  }
 
   /** 처음 갈라진 곳: 실행 경로가 갈라진 문장, 또는 같은 경로에서 첫 차이 레코드를 쓴 문장. */
   function divergenceCard(dv, program) {

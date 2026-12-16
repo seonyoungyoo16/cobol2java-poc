@@ -714,6 +714,8 @@ public final class Workspace {
         out.put("coverage", coverageOf(d));
         Path dv = d.resolve("divergence.json");
         out.put("divergence", Files.isRegularFile(dv) ? Json.parse(Files.readString(dv, StandardCharsets.UTF_8)) : null);
+        Path bd = d.resolve("boundary.json");
+        out.put("boundary", Files.isRegularFile(bd) ? Json.parse(Files.readString(bd, StandardCharsets.UTF_8)) : null);
         return out;
     }
 

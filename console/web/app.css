@@ -613,3 +613,4 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .risk-counts b { font-size: 16px; color: var(--text); margin-right: 2px; }
 .risk-t td { vertical-align: top; }
 .risk-msg { white-space: normal; word-break: break-word; min-width: 220px; }
+.bd-v { color: var(--text); background: #f3f5f8; padding: 1px 6px; border-radius: 4px; font-size: 12.5px; }
