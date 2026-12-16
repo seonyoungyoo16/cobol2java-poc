@@ -21,11 +21,13 @@ final class GovApi {
     private final Governance gov;
     private final Approvals approvals;
     private final Evidence evidence;
+    private final CompareRules rules;
 
-    GovApi(Governance gov, Approvals approvals, Evidence evidence) {
+    GovApi(Governance gov, Approvals approvals, Evidence evidence, CompareRules rules) {
         this.gov = gov;
         this.approvals = approvals;
         this.evidence = evidence;
+        this.rules = rules;
     }
 
     // ---------------------------------------------------------------- 로그인 (세션 없이)
@@ -77,6 +79,17 @@ final class GovApi {
                 }
                 if (method.equals("POST") && seg.length == 3) {
                     return approvals.act(s, seg[1], seg[2], Server.readJson(ex));
+                }
+            }
+            case "rules" -> {
+                if (method.equals("GET") && seg.length == 1) {
+                    return rules.list(s);
+                }
+                if (method.equals("POST") && seg.length == 1) {
+                    return rules.propose(s, Server.readJson(ex));
+                }
+                if (method.equals("POST") && seg.length == 3) {
+                    return rules.act(s, seg[1], seg[2], Server.readJson(ex));
                 }
             }
             case "reports" -> {

@@ -294,3 +294,14 @@ table.dt { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 4p
   .audit-t td.nowrap.num { white-space: normal; width: 6.5em; }
   .audit-t th, .audit-t td { padding-left: 8px; padding-right: 8px; }
 }
+
+/* 비교 규칙 */
+.radio { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
+.radio + .radio { margin-top: 6px; }
+.radio input { margin-top: 3px; accent-color: var(--primary); }
+.radio span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.radio small { color: var(--text-3); font-size: 12px; margin: 0; }
+.radio:has(input:checked) { border-color: var(--primary); background: var(--primary-bg); }
+.rule-types { margin-bottom: 4px; }
+.rule-kv dd { overflow-wrap: anywhere; }
+.rules-t td.ell { max-width: 260px; }

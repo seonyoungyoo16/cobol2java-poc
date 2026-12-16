@@ -133,6 +133,29 @@ final class Approvals {
         }
     }
 
+    /** 진행 중·확정 승인을 사유와 함께 무효로 돌린다 (비교 예외 규칙 폐기 등). 해당 승인이 없으면 아무것도 하지 않는다. */
+    @SuppressWarnings("unchecked")
+    synchronized void invalidate(String id, String why) throws IOException {
+        Map<String, Object> a = load(id);
+        if (!LIVE.contains(a.get("state"))) {
+            return;
+        }
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("reason", why);
+        d.put("beforeState", a.get("state"));
+        gov.audit.append("system", "system", "127.0.0.1", "APPROVAL_INVALIDATED", id, "ok", d);
+        Map<String, Object> h = new LinkedHashMap<>();
+        h.put("at", gov.audit.now());
+        h.put("actor", "system");
+        h.put("action", "invalidate");
+        h.put("comment", why);
+        h.put("target", a.get("target"));
+        h.put("from", a.get("target"));
+        history(a).add(h);
+        a.put("state", "invalid");
+        save(id, a);
+    }
+
     static String label(String state) {
         return switch (state) {
             case "requested" -> "검토 대기";
@@ -154,6 +177,7 @@ final class Approvals {
             Map<String, Object> x = new LinkedHashMap<>(r);
             Map<String, Object> det = ws.run(prog, ds);
             x.put("artifactDetails", det.get("artifactDetails"));
+            x.put("coveredByRules", det.get("coveredByRules"));
             x.put("missing", det.get("missing"));
             String js = ws.runJavaSha(prog, ds, id);
             x.put("javaSha", js);
@@ -169,11 +193,15 @@ final class Approvals {
 
     static List<Map<String, Object>> conditions(Target t, List<Map<String, Object>> runs) {
         List<Map<String, Object>> cur = runs.stream().filter(r -> Boolean.TRUE.equals(r.get("current"))).toList();
-        long same = cur.stream().filter(r -> Boolean.TRUE.equals(r.get("allSame"))).count();
+        long strict = cur.stream().filter(r -> Boolean.TRUE.equals(r.get("allSame"))).count();
+        // 승인된 비교 예외 규칙으로 모든 차이가 설명되는 실행도 통과로 센다 (엄격 판정과 따로 표시)
+        long viaRules = cur.stream().filter(r -> !Boolean.TRUE.equals(r.get("allSame")) && Boolean.TRUE.equals(r.get("coveredByRules"))).count();
+        long same = strict + viaRules;
         return List.of(
                 cond(t.javaSha() != null, "변환을 막는 구문 없음", t.javaSha() != null ? "변환 Java 생성됨" : "변환 Java 없음"),
                 cond(!cur.isEmpty(), "현재 변환본으로 검증 실행 1건 이상", cur.size() + "건" + excluded(runs, cur.size())),
-                cond(!cur.isEmpty() && same == cur.size(), "모든 실행의 산출물이 원본과 같음", same + "/" + cur.size() + "건 같음"));
+                cond(!cur.isEmpty() && same == cur.size(), "모든 실행의 산출물이 원본과 같음",
+                        strict + "/" + cur.size() + "건 같음" + (viaRules > 0 ? ", 승인된 비교 예외로 통과 " + viaRules + "건" : "")));
     }
 
     private static String excluded(List<Map<String, Object>> runs, int current) {

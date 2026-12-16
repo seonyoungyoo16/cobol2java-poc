@@ -59,6 +59,10 @@ final class Evidence {
         StringBuilder jl = new StringBuilder();
         excerpt.forEach(r -> jl.append(Json.write(r)).append('\n'));
         files.put("audit-excerpt.jsonl", jl.toString());
+        // 판정에 쓰인 승인된 비교 예외·마스킹 규칙 (엄격 판정과 따로, 왜 이 차이를 받아들였는지)
+        List<Map<String, Object>> rules = runs.isEmpty() ? List.of()
+                : (List<Map<String, Object>>) approvals.ws.run((String) runs.get(0).get("program"), (String) runs.get(0).get("dataset")).get("rules");
+        files.put("compare-rules.json", Json.write(rules));
         // 실행마다 증거 스냅샷(원본·카피북·데이터셋·입력·생성 Java·런타임 해시와 봉인)을 그대로 넣는다
         List<Map<String, Object>> seals = new ArrayList<>();
         for (Map<String, Object> r : runs) {
@@ -86,6 +90,7 @@ final class Evidence {
         rep.put("signatures", sign);
         rep.put("audit", excerpt);
         rep.put("evidence", seals);
+        rep.put("rules", rules);
         Map<String, Object> shas = new LinkedHashMap<>();
         files.forEach((k, v) -> shas.put(k, AuditLog.sha256(v)));
         rep.put("files", shas);
@@ -173,6 +178,17 @@ final class Evidence {
             sb.append("<tr><td>").append(e(x.get("run"))).append("</td><td>").append(e(x.get("createdAt"))).append("</td><td><code>")
                     .append(e(x.get("seal") == null ? "스냅샷 없음" : x.get("seal"))).append("</code></td><td>")
                     .append(e("fresh".equals(x.get("state")) ? "유효" : x.get("seal") == null ? "—" : x.get("state"))).append("</td></tr>");
+        }
+        sb.append("</table><p>승인된 비교 예외·마스킹 규칙:</p><table><tr><th>규칙</th><th>산출물·필드</th><th>종류</th><th>사유</th><th>승인</th></tr>");
+        List<Map<String, Object>> rl = (List<Map<String, Object>>) rep.get("rules");
+        if (rl.isEmpty()) {
+            sb.append("<tr><td colspan=\"5\">없음 — 모든 판정은 바이트 비교 그대로입니다</td></tr>");
+        }
+        for (Map<String, Object> r : rl) {
+            sb.append("<tr><td>").append(e(r.get("id"))).append("</td><td>").append(e(r.get("file"))).append(" · ").append(e(r.get("field")))
+                    .append("</td><td>").append(e(r.get("type"))).append(e("".equals(r.get("value")) ? "" : " " + r.get("value"))).append("</td><td>")
+                    .append(e(r.get("reason"))).append("</td><td>").append(e(gov.nameOf((String) r.get("decidedBy")))).append(" · ").append(e(r.get("decidedAt")))
+                    .append("</td></tr>");
         }
         sb.append("</table><h2>3. 승인 이력</h2><table><tr><th>단계</th><th>처리자</th><th>일시</th><th>의견</th></tr>");
         Map<String, String> step = Map.of("request", "승인 요청", "review", "검토", "approve", "이관 승인", "reject", "반려");

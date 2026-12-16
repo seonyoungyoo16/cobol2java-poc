@@ -562,3 +562,19 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .ev-reasons code { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-kv { grid-template-columns: max-content minmax(0, 1fr); }
 @media (max-width: 640px) { .ev-reasons li { grid-template-columns: 16px minmax(0, 1fr); } .ev-reasons code { grid-column: 2; } }
+
+/* 레코드 분류·필드 차이 */
+.cls-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cls-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line); background: #fff; font-size: 12px; color: var(--text-2); }
+.cls-chip b { color: var(--text); font-weight: 600; }
+.cls-chip.err b { color: var(--err); }
+.cls-chip.warn b { color: #ad6800; }
+.cls-chip.info b { color: var(--primary); }
+.cls-chip.ok b { color: var(--ok); }
+.fld-wrap { margin-top: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
+.fld-t { font-size: 12px; }
+.fld-t td.ell { max-width: 280px; }
+.fld-t td.j { color: var(--err); }
+.rec-fields { grid-column: 1 / -1; margin: 6px 0 2px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow-x: auto; }
+.rec.allowed { background: var(--primary-bg); }
+.rec-fields { font-family: var(--font); white-space: normal; }

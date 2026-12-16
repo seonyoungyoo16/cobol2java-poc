@@ -255,7 +255,7 @@ class GovernanceServerTest {
                 files.put(e.getName(), in.readAllBytes());
             }
         }
-        assertEquals(List.of("target.json", "approvals.json", "runs.json", "audit-excerpt.jsonl", "evidence.html", "manifest.sha256"), List.copyOf(files.keySet()));
+        assertEquals(List.of("target.json", "approvals.json", "runs.json", "audit-excerpt.jsonl", "compare-rules.json", "evidence.html", "manifest.sha256"), List.copyOf(files.keySet()));
         String manifest = new String(files.get("manifest.sha256"), StandardCharsets.UTF_8);
         for (String line : manifest.strip().split("\n")) {
             String[] p = line.split("  ");

@@ -46,9 +46,12 @@ public final class Server {
         this.ws = ws;
         this.assistant = assistant;
         this.gov = gov;
+        CompareRules rules = new CompareRules(gov);
+        ws.withRules(rules::approved);
         Approvals approvals = new Approvals(gov, ws);
+        rules.withApprovals(approvals);
         approvals.sync();
-        this.govApi = new GovApi(gov, approvals, new Evidence(gov, approvals));
+        this.govApi = new GovApi(gov, approvals, new Evidence(gov, approvals), rules);
         this.web = web.toAbsolutePath().normalize();
         this.http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         http.createContext("/api/", this::api);
