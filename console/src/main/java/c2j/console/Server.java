@@ -316,6 +316,9 @@ public final class Server {
             exportGraph(ex, s, q.getOrDefault("format", "cypher"));
             return GovApi.SENT;
         }
+        if (seg.length == 1 && seg[0].equals("nist")) {
+            return ws.nist();
+        }
         if (seg.length == 1 && seg[0].equals("overview")) {
             return ws.overview();
         }

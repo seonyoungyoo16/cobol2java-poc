@@ -368,6 +368,7 @@
       ['graph', '#/graph', 'link', '의존성 지도'],
       ['programs', '#/programs', 'code', '코드 비교'],
       ['runs', '#/runs', 'shield', '동등성 검증'],
+      ['nist', '#/nist', 'check', 'NIST 회귀'],
       ['javamap', '#/javamap', 'map', 'Java 지도'],
       ['approvals', '#/approvals', 'stamp', '승인', turn],
       ['rules', '#/rules', 'filter', '비교 규칙'],

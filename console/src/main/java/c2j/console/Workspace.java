@@ -608,6 +608,33 @@ public final class Workspace {
 
     // ---------------------------------------------------------------- 동등성 검증
 
+    /**
+     * NIST COBOL85 회귀 지표 (scripts/nist.sh 가 남긴 &lt;out&gt;/nist/nist.json). 아직 돌리지 않았으면 available=false.
+     * 프로그램별 목록은 거부·다름·컴파일 실패만 남겨 화면에 넘긴다 (같음·제외는 개수로 충분).
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> nist() throws IOException {
+        Path f = runsDir.toAbsolutePath().normalize().getParent().resolve("nist/nist.json");
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!Files.isRegularFile(f)) {
+            out.put("available", false);
+            out.put("command", "scripts/nist.sh");
+            return out;
+        }
+        Map<String, Object> d = (Map<String, Object>) Json.parse(Files.readString(f, StandardCharsets.UTF_8));
+        out.put("available", true);
+        out.putAll(d);
+        List<Object> keep = new ArrayList<>();
+        for (Object o : (List<Object>) d.getOrDefault("programs", List.of())) {
+            Object v = ((Map<String, Object>) o).get("verdict");
+            if (!"SAME".equals(v) && !"EXCLUDED".equals(v)) {
+                keep.add(o);
+            }
+        }
+        out.put("programs", keep);
+        return out;
+    }
+
     public List<Map<String, Object>> runs() throws IOException {
         List<Map<String, Object>> out = new ArrayList<>();
         if (!Files.isDirectory(runsDir)) {

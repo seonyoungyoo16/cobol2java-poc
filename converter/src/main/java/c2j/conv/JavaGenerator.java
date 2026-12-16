@@ -369,6 +369,11 @@ public final class JavaGenerator {
     }
 
     private String keySpec(FileDef f, String keyName, boolean dup) {
+        if (keyName == null) {
+            // SELECT 절의 키 표기를 읽지 못함 (예: NIST IX104A 의 "RECORD IX-FS2-KEY"). 멈추지 않고 진단으로 거부한다
+            errors.add(f.at.where() + " [FILE] RECORD KEY of file " + f.name + " is missing or not in a supported form");
+            return "new KeySpec(0, 0, false)";
+        }
         DataItem k = null;
         for (DataItem r : f.records) {
             k = findIn(r, keyName);
