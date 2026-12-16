@@ -85,7 +85,8 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
   base="$(data_file "$assign")"
   src=""
   if [ -n "$base" ]; then
-    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
+    # ONLY_INPUT=1(운영 수집 데이터): 받은 폴더에 없으면 CardDemo 원본으로 채우지 않고 빈 파일로 둔다
+    if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; elif [ -z "${ONLY_INPUT:-}" ] && [ -f "$ASCII/$base.txt" ]; then src="$ASCII/$base.txt"; fi
   fi
   txt="$W/input/$assign.txt"
   # 바이너리 고정 길이 입력(<이름>.dat, COMP-3·BINARY 가 든 레코드): 줄 단위 변환 없이 그대로 쓴다

@@ -123,6 +123,7 @@
       ${divergenceCard(r.divergence, r.program)}
       ${evidenceCard(r.evidence)}
       ${App.coverageCard(r.coverage, r.program, '이 데이터셋')}
+      ${App.threewayCard(r)}
       ${boundaryCard(r.boundary, r.program)}
 
       <div class="grid-2" style="margin-top:16px">
