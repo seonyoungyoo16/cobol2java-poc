@@ -420,6 +420,12 @@ public final class Lexer {
                     j++;
                 }
                 String pic = s.substring(i, j);
+                if (pic.equalsIgnoreCase("IS")) {
+                    // PICTURE IS 999V99: IS 는 낱말로 두고 다음 덩어리를 PIC 문자열로 읽는다
+                    toks.add(new Token(Token.Kind.WORD, "IS", file, line));
+                    i = j;
+                    continue;
+                }
                 boolean period = pic.endsWith(".") && pic.length() > 1;
                 if (period) {
                     pic = pic.substring(0, pic.length() - 1);

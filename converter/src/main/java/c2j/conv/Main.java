@@ -34,6 +34,31 @@ public final class Main {
         String hlq = "C2JCAPT";
         String codepage = "IBM037";
         java.util.Map<String, Path> inputs = new java.util.LinkedHashMap<>();
+        if (cmd.equals("nist-split") || cmd.equals("nist-java")) {
+            // NIST COBOL85 회귀 (scripts/nist.sh): 묶음 나누기, 변환본 변환·컴파일·실행
+            java.util.Map<String, String> a = new java.util.HashMap<>();
+            for (int i = 1; i + 1 < args.length; i += 2) {
+                a.put(args[i], args[i + 1]);
+            }
+            try {
+                if (cmd.equals("nist-split")) {
+                    List<Nist.Prog> ps = Nist.split(Path.of(a.get("--val")), Path.of(a.get("--out")));
+                    System.out.println("nist-split: " + ps.size() + " programs -> " + a.get("--out"));
+                    System.exit(0);
+                }
+                java.util.Set<String> mods = new java.util.LinkedHashSet<>();
+                for (String m : a.getOrDefault("--modules", "").split(",")) {
+                    if (!m.isBlank()) {
+                        mods.add(m.trim().toUpperCase(java.util.Locale.ROOT));
+                    }
+                }
+                System.exit(Nist.runJava(Path.of(a.get("--src")), Path.of(a.get("--out")), Path.of(a.get("--runtime")), mods,
+                        a.getOrDefault("--fixed-time", "2026-12-05 09:30:15"), Integer.parseInt(a.getOrDefault("--threads", "4"))));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                System.exit(1);
+            }
+        }
         if (cmd.equals("options-flags")) {
             // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
             try {

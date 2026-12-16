@@ -625,3 +625,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sub-h { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
 .sub-h .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
 a.badge-link { text-decoration: none; cursor: pointer; } a.badge-link:hover { filter: brightness(0.95); }
+
+/* NIST 회귀 */
+.nist-meta { margin: -4px 0 14px; }
+.nist-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.nist-grid > .card { margin: 0; }
+.nist-grid + .card { margin-top: 16px; }
+.nist-reason { font-size: 12px; max-width: 72ch; }
+tr.sel > td { background: var(--primary-bg); }
+@media (max-width: 1600px) { .nist-grid { grid-template-columns: minmax(0, 1fr); } }

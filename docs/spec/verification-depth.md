@@ -1,4 +1,4 @@
-# 검증 깊이: 증거·차이·커버리지·경계 입력·운영 3자 비교
+# 검증 깊이: 증거·차이·커버리지·경계 입력·운영 3자 비교·NIST 회귀
 
 동등성 검증(`scripts/verify.sh`)이 "같다/다르다"만 말하던 것을, 승인자가 **무엇을 얼마나 확인했는지** 판단할 수 있게 넓혔다.
 비슷한 도구들과 비교해 부족했던 점(`docs/product/oss-comparison.md`)을 이 순서로 메웠다.
@@ -12,6 +12,7 @@
 | 5 | 정적 위험 규칙 | (소스에서 바로 계산) | 인벤토리 "위험" 열, 승인 상세 위험 카드 — [risk-rules.md](risk-rules.md) |
 | 6 | 분기 경계 입력 | `boundary.json` | 실행 상세 "자동으로 만든 경계 입력" |
 | 7 | 운영(z/OS) 3자 비교 | `threeway.json`, `zos-import.json`, `capture.json` | 승인 상세 "운영 데이터 수집", 실행 상세 3자 비교 |
+| 8 | NIST COBOL85 회귀 | `out/nist/nist.json` (검증 실행 폴더와 따로) | "NIST 회귀" (`#/nist`) |
 
 ## 1. 증거 해시
 
@@ -86,3 +87,47 @@ FIXED_TIME="2026-12-15 23:10:00" ./scripts/zos-verify.sh CBTRN02C cap
 
 확인 범위: 실제 z/OS 에서 JCL 을 제출해 보지 못했다. 열 72 이전, 이름 8자, DSN 44자 규칙은 단위 테스트로, 들여오기와 3자 판정은
 GnuCOBOL 결과를 IBM037 로 바꾼 스냅샷으로 끝까지 실행해 확인했다 (CBTRN02C 산출물 6개 모두 "셋 다 같음").
+
+## 8. NIST COBOL85 회귀 (`scripts/nist.sh`)
+
+공인 COBOL85 검증 묶음(NIST CCVS85 4.2, `newcob.val`)의 프로그램을 원본(GnuCOBOL)과 변환 Java 로 같이 실행해
+모듈별로 "같음 / 결과 다름 / Java 컴파일 실패 / 변환 거부 / 원본 제외"를 센다. 변환기를 고칠 때마다 다시 돌려 회귀를 본다.
+
+```bash
+# 준비: vendor/nist/newcob.val.tar.gz (GnuCOBOL 프로젝트 SourceForge 배포본, 3,368,733바이트, 저장소에는 넣지 않음)
+#   SHA-256 e4513f26a9b38911f7bf882fe3d3339a80b45cabc2caf85eb3055b0f5ce87ee0 이 다르면 멈춘다. 은행 안에서는 반입한 같은 파일을 쓴다.
+./scripts/nist.sh            # 전체 13개 모듈 (약 2분)
+./scripts/nist.sh NC SQ IX   # 일부 모듈만
+#    → out/nist/nist.json, 프로그램별 out/nist/{cobol,java}/<모듈>/<프로그램>/
+```
+
+- 나누기(`c2j.conv.Nist.split`): `*HEADER,COBOL|CLBRY|DATA*` 단위로 프로그램·카피북·표준 입력 데이터를 나눈다.
+  7열 선택 문자는 EXEC85 기본 설정처럼 A·E·H·L·Y·T 만 넣고 나머지는 주석으로 바꾼다. X-카드는 컴퓨터 이름(X-82·83 → `IBM-370`)과
+  X-84(`OMITTED`)만 치환하고, 파일 이름 자리(`XXXXXnnn`)는 ASSIGN 이름으로 그대로 쓴다. 헤더의 `SUBRTN` 은 피호출 프로그램,
+  `SUBPRG` 는 같은 폴더에서 이어 실행하는 단계다.
+- 실행: 원본은 `scripts/nist-cobol.sh`(컨테이너 안, verify.sh 와 같은 `-fsign=EBCDIC -fassign-clause=external`, 고정 시각),
+  변환본은 `c2j.conv.Nist.runJava`(변환 → `javax.tools` 컴파일 → 프로그램마다 새 JVM). 단계마다 인쇄 파일(`XXXXX055`)·표준 출력·종료 코드를 남긴다.
+- 판정(`c2j.harness.NistReport`): 원본이 컴파일하지 못하면 "원본 제외"(분모에서 뺌). 같은 실행 단위의 피호출 프로그램이나 이어지는 단계가
+  거부되면 실행 단위도 "변환 거부"다. 실행했으면 단계마다 인쇄 결과·표준 출력·종료 코드를 바이트로 비교한다. NIST 보고서 끝의
+  자체 판정("TESTS WERE EXECUTED SUCCESSFULLY")도 원본·변환본 각각 읽어 둔다.
+- 거부 사유는 프로그램마다 첫 진단만 센다. 그 사유를 고치면 다음 진단이 드러날 수 있다.
+
+### 첫 측정 (2026-12-17, 커밋 8fc113a 기준 변환기 + 이 절의 보강)
+
+| 구분 | 프로그램 |
+|---|---|
+| 대상 | 458 |
+| 원본 제외 | 43 |
+| 같음 | 6 |
+| 결과 다름 | 0 |
+| Java 컴파일 실패 | 0 |
+| 변환 거부 | 409 |
+
+거부 사유(첫 진단): `WRITE … ADVANCING` 미지원 228, `DECLARATIVES` 76, 정렬 파일(SD) 33, EBCDIC 이 아닌 PROGRAM COLLATING SEQUENCE 9,
+19자리 이상 숫자 리터럴(ARITH=COMPAT) 7, REPORT SECTION 6 순. NIST 프로그램은 모두 결과를 `WRITE … AFTER ADVANCING` 으로 인쇄하므로
+이것을 지원하기 전까지 같음 비율은 낮을 수밖에 없다. 반대로 "결과 다름 0"은 변환한 프로그램이 원본과 다르게 동작한 경우(조용한 오변환)가
+이 묶음에서 나오지 않았다는 뜻이다.
+
+측정하면서 고친 변환기 결함: `PICTURE IS 999V99` 의 `IS` 를 PIC 문자열로 읽던 토큰화 오류, 읽지 못한 RECORD KEY 표기(`RECORD IX-FS2-KEY`)에서
+변환기가 예외로 멈추던 문제(이제 진단으로 거부). 남은 관찰: `SIGN IS LEADING`(분리 아님)은 진단 없이 받아들인다 — NIST 로 확인할 후속 과제.
+

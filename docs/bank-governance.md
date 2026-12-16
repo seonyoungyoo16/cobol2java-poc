@@ -97,6 +97,7 @@
 | `GET/POST /api/rules`, `POST /api/rules/{id}/{approve\|reject\|retire}` | 제안: 개발자·검토자, 결정: 제안자 외 검토자·승인자(마스킹은 보안관리자), 비밀번호 재확인 | 비교 예외·마스킹 규칙 (`COMPARE_RULE_PROPOSED`·`_APPROVED`·`_REJECTED`·`_RETIRED`). 폐기하면 그 프로그램 승인 무효 |
 | `GET /api/programs/{id}/capture?member&step&hlq&codepage` | 로그인 | 운영 데이터 수집 계획(Job·단계·DD 역할·스냅샷 이름·JCL). 이름 규칙 위반 400 |
 | `GET /api/programs/{id}/capture.zip?…` | 로그인 | 수집 폴더 내려받기(`CAPTURE_JCL_DOWNLOADED`, zip SHA·HLQ·데이터셋 수) |
+| `GET /api/nist` | 로그인 | NIST COBOL85 회귀 지표(`out/nist/nist.json`). 거부·다름 프로그램만 넘김, 실행 전이면 실행 명령 |
 
 모든 비 GET 요청은 `X-C2J-CSRF` 헤더(로그인 응답의 `csrf`)가 있어야 한다. 없거나 다르면 403. 첫 로그인(`mustChange`)은 비밀번호를 바꾸기 전까지 다른 API가 403 `{mustChange:true}`.
 
