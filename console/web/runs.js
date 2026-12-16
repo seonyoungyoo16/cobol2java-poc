@@ -14,6 +14,14 @@
     : `${r.missing ? `MISSING=${r.missing} ` : ''}./scripts/verify.sh ${r.program} ${r.dataset} ${r.inputDir || '<입력 폴더>'}`;
   const javaClass = (id) => id.charAt(0) + id.slice(1).toLowerCase().replace(/[-_]/g, '');
   const driverName = (path) => path.split('/').pop().replace(/\.[^.]*$/, '').toUpperCase();
+  // 증거 스냅샷 상태 (RunEvidence): 판정이 기대는 원본·데이터·런타임이 지금도 같은가
+  const EVIDENCE = {
+    fresh: { cls: 'ok', label: '유효', tip: '원본·카피북·데이터셋·런타임이 실행 때와 같습니다' },
+    stale: { cls: 'warn', label: '다시 확인 필요', tip: '실행 뒤 원본·카피북·데이터셋이나 c2j 런타임이 바뀌었습니다' },
+    tampered: { cls: 'err', label: '기록 변경됨', tip: '실행 기록이나 증거 파일이 실행 뒤에 바뀌었습니다' },
+    none: { cls: 'mute', label: '스냅샷 없음', tip: '증거 스냅샷을 남기기 전 형식의 실행입니다. 다시 실행하면 생깁니다' },
+  };
+  App.evidenceBadge = (state) => { const e = EVIDENCE[state] || EVIDENCE.none; return `<span class="badge ${e.cls}" title="${esc(e.tip)}">${esc(e.label)}</span>`; };
 
   // ---------------------------------------------------------------- 목록
   App.views.runs = async (main, params, query, alive) => {
@@ -43,7 +51,7 @@
         </div>
         ${list.length ? `
         <div class="table-wrap"><table class="t">
-          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
+          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="hide-sm">증거</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
           <tbody>${list.map((r) => { const subs = (r.subprograms || []).join(' · '); const note = App.datasetNote(r.dataset); const names = r.artifactNames.join(' · '); return `
             <tr>
               <td class="nowrap"><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
@@ -51,6 +59,7 @@
               <td class="nowrap">${esc(App.dataset(r.dataset))}</td>
               <td class="hide-lg ell" ${note ? `title="${esc(note)}"` : ''}>${note ? esc(note) : '<span class="sub">—</span>'}</td>
               <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
+              <td class="hide-sm nowrap">${App.evidenceBadge(r.evidence)}</td>
               <td class="r num hide-sm">${n(r.sameArtifacts)}/${n(r.artifacts)}</td>
               <td class="hide-lg mono ell" title="${esc(names)}">${esc(names)}</td>
               <td class="r hide-sm">${n(r.records)}</td>
@@ -107,6 +116,8 @@
         <b>${esc(a.file)} — ${a.diffRecord > 0 ? `${n(a.diffRecord)}번째 레코드의 ${n(a.diffOffsetInRecord + 1)}번째 바이트부터 다릅니다` : '한쪽 산출물이 없습니다'}</b>
         <p>원본 ${n(a.records)}건 · 변환본 ${n(a.javaRecords)}건 (파일 위치 ${n(a.diffFileOffset)})</p>
         <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
+
+      ${evidenceCard(r.evidence)}
 
       <div class="grid-2" style="margin-top:16px">
         <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
@@ -186,6 +197,31 @@
     }));
     load();
   };
+
+  function evidenceCard(ev) {
+    if (!ev) return '';
+    const state = ev.state || 'none';
+    if (state === 'none') {
+      return `<div class="alert" style="margin-top:12px">${icon('hash')}<div><b>증거 스냅샷이 없는 실행입니다</b>
+        <p>원본·카피북·데이터셋·런타임 해시를 묶은 스냅샷은 다시 실행하면 남습니다. 그 전까지는 소스가 바뀌어도 이 기록에 표시되지 않습니다.</p></div></div>`;
+    }
+    const c = ev.counts || {};
+    const reasons = ev.reasons || [];
+    const tc = ev.toolchain || {};
+    const rt = tc['runtime/src/main/java'] || {};
+    return `<section class="card ev-card ${state}" style="margin-top:12px" aria-label="증거 스냅샷">
+      <div class="card-head"><h2>증거 스냅샷 <span class="hint">이 판정이 기대는 파일의 SHA-256 · ${App.time(ev.createdAt)}</span></h2>${App.evidenceBadge(state)}</div>
+      <div class="card-body">
+        ${reasons.length ? `<ul class="ev-reasons">${reasons.map((x) => `<li class="${x.severity === 'tampered' ? 'err' : 'warn'}">${icon('alert')}<span>${esc(x.text)}</span><code>${esc(x.path)}</code></li>`).join('')}</ul>` : ''}
+        <dl class="kv ev-kv">
+          <dt>원본</dt><dd>COBOL·드라이버·스텁 ${n(c.sources || 0)}개 · 카피북 ${n(c.copybooks || 0)}개</dd>
+          <dt>데이터</dt><dd>데이터셋 파일 ${n(c.datasetFiles || 0)}개 · 실행 입력 ${n(c.inputs || 0)}개 · 생성 Java ${n(c.java || 0)}개</dd>
+          <dt>c2j 런타임</dt><dd><code title="${esc(rt.recorded || '')}">${esc((rt.recorded || '').slice(0, 16))}</code> ${rt.same ? '<span class="sub">지금과 같음</span>' : '<span class="sub" style="color:var(--warn-text,#ad6800)">지금과 다름</span>'}</dd>
+          <dt>GnuCOBOL 이미지</dt><dd><code>${esc((ev.gnucobolImage || '—').replace('sha256:', '').slice(0, 16))}</code>${ev.options ? ` · 옵션 <span class="mono">${esc(ev.options)}</span>` : ''}</dd>
+          <dt>봉인</dt><dd><code title="${esc(ev.seal || '')}">${esc((ev.seal || '').slice(0, 16))}</code> ${ev.sealOk ? '<span class="sub">내용과 맞음</span>' : '<span class="sub" style="color:var(--err)">내용과 다름</span>'}</dd>
+        </dl>
+      </div></section>`;
+  }
 
   function markAt(text, at) {
     if (text == null) return '<span style="color:var(--text-3);font-family:var(--font)">(레코드 없음)</span>';

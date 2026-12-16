@@ -73,6 +73,16 @@ done
 [ -n "$SUBSRC" ] && echo "$SUBSRC" > "$W/subsrc.txt"
 SUBPATHS=""
 for s in $SUBS; do SUBPATHS+=" $(sub_src "$s")"; done
+# 증거 스냅샷(evidence.json)용: 이 판정이 기대는 원본 파일 목록. 카피북은 변환기가 실제로 읽은 파일.
+{
+  printf 'program\t%s\n' "$CD/cbl/$PROG.cbl"
+  for sp in $SUBPATHS; do printf 'subprogram\t%s\n' "$sp"; done
+  printf 'harness\t%s\n' harness/cobol/CEE3ABD.cbl
+  [ "$USING" = USING ] && printf 'harness\t%s\n' harness/cobol/RUNPARM.cbl
+} > "$W/evidence-sources.tsv"
+java -cp build/converter c2j.conv.Main deps --src "$CD/cbl/$PROG.cbl" $SUBPATHS "${COPYS[@]}" --out "$W/deps.txt"
+sed 's/^/copybook\t/' "$W/deps.txt" >> "$W/evidence-sources.tsv"
+: > "$W/dataset-files.txt"
 if [ -n "$OPTIONS" ]; then echo "options: $OPTIONS" > "$W/options.txt"; echo "gnucobol: $GC_FLAGS" >> "$W/options.txt"; fi
 echo "$IN" > "$W/input-dir.txt"
 [ -n "$MISSING" ] && echo "$MISSING" > "$W/missing.txt"
@@ -91,6 +101,8 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
   # 바이너리 고정 길이 입력(<이름>.dat, COMP-3·BINARY 가 든 레코드): 줄 단위 변환 없이 그대로 쓴다
   bin=""
   [ -n "$base" ] && [ -f "$IN/$base.dat" ] && bin="$IN/$base.dat"
+  [ -n "$bin" ] && echo "$bin" >> "$W/dataset-files.txt"
+  [ -z "$bin" ] && [ -n "$src" ] && echo "$src" >> "$W/dataset-files.txt"
   if [ -n "$bin" ]; then
     : > "$txt"
   elif [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
@@ -139,6 +151,7 @@ for s in COBDATFT; do
   grep -q "CALL '$s'" "$CD/cbl/$PROG.cbl" && STUBS+=" $s"
 done
 [ -n "$STUBS" ] && echo "$STUBS" > "$W/stubs.txt"
+for s in $STUBS; do printf 'stub\t%s\n' "harness/cobol/$s.cbl" >> "$W/evidence-sources.tsv"; done
 
 echo "== [1/4] 원본 COBOL 실행 (GnuCOBOL, Docker) — $PROG"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$WIN_ROOT:/proj" -w "/proj/$W/cobol" \
@@ -207,4 +220,11 @@ ARGS=()
 )
 
 echo "== [4/4] 산출물 비교"
+set +e
 java -cp build/harness c2j.harness.Compare "$PROG/$NAME" "$W/cobol" "$W/java" "$W/report.md" "${COMPARE[@]}"
+CMP=$?
+set -e
+# 증거 스냅샷: 원본·카피북·데이터셋·입력·생성 Java·산출물·런타임 해시를 묶고 봉인한다 (콘솔이 "다시 확인 필요"를 계산)
+IMG_ID="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+java -cp build/harness c2j.harness.Evidence "$W" "$PROG" "$NAME" "$OPTIONS" "$IMG_ID"
+exit $CMP

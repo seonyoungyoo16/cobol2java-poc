@@ -44,6 +44,7 @@ public final class Workspace {
     private final List<Path> sources;
     private final List<Path> copyDirs;
     private final Path runsDir;
+    private final RunEvidence evidence = new RunEvidence();
     private Map<String, Analysis> programs = Map.of();
     private Catalog catalog = Catalog.empty();
     private Path catalogFile;
@@ -497,6 +498,9 @@ public final class Workspace {
                         if (Files.isRegularFile(rep) && NAME.matcher(d.getFileName().toString()).matches()) {
                             Map<String, Object> s = summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep));
                             s.put("subprograms", subprograms(d));
+                            Map<String, Object> ev = evidence.check(d, projectRoot());
+                            s.put("evidence", ev.get("state"));
+                            s.put("evidenceReasons", ((List<?>) ev.get("reasons")).size());
                             out.add(s);
                         }
                     }
@@ -626,7 +630,31 @@ public final class Workspace {
         out.put("driver", Files.isRegularFile(driver) ? Files.readString(driver, StandardCharsets.UTF_8).trim() : null);
         Path rc = d.resolve("cobol/rc.txt");
         out.put("rc", Files.isRegularFile(rc) ? Files.readString(rc, StandardCharsets.UTF_8).trim() : null);
+        out.put("evidence", evidence.check(d, projectRoot()));
         return out;
+    }
+
+    /** 실행 기록의 증거 스냅샷 점검 결과 (RunEvidence). */
+    public Map<String, Object> evidenceOf(String program, String dataset) throws IOException {
+        return evidence.check(runDir(program, dataset), projectRoot());
+    }
+
+    /** 실행 기록의 evidence.json 원문 (증적 패키지에 그대로 넣는다). 없으면 null. */
+    public String evidenceText(String program, String dataset) throws IOException {
+        Path f = runDir(program, dataset).resolve("evidence.json");
+        return Files.isRegularFile(f) ? Files.readString(f, StandardCharsets.UTF_8) : null;
+    }
+
+    /** 실행 기록이 기대는 원본 경로를 푸는 폴더: <루트>/out/verify 의 두 단계 위. */
+    Path projectRoot() {
+        Path r = runsDir.toAbsolutePath().normalize();
+        Path up = r.getParent() == null ? null : r.getParent().getParent();
+        return up == null ? r : up;
+    }
+
+    /** 지금 c2j 런타임 소스 트리 해시 (승인 대상에 남겨, 런타임이 바뀌면 승인을 무효로 돌린다). */
+    public String runtimeSha() throws IOException {
+        return evidence.treeSha(projectRoot().resolve("runtime/src/main/java"));
     }
 
     private static List<Map<String, Object>> ddSpec(Path tsv) throws IOException {

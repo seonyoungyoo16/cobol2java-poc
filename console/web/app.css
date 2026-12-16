@@ -549,3 +549,16 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .jm-strip .sp { display: none; }
   .jm-frame { height: 64vh; min-height: 360px; }
 }
+
+/* 증거 스냅샷 (동등성 검증 상세) */
+.ev-card .card-head { gap: 12px; }
+.ev-card.stale { border-color: var(--warn-border); }
+.ev-card.tampered { border-color: var(--err-border); }
+.ev-reasons { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.ev-reasons li { display: grid; grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; }
+.ev-reasons li svg { width: 14px; height: 14px; align-self: center; }
+.ev-reasons li.warn svg { color: #ad6800; }
+.ev-reasons li.err svg { color: var(--err); }
+.ev-reasons code { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-kv { grid-template-columns: max-content minmax(0, 1fr); }
+@media (max-width: 640px) { .ev-reasons li { grid-template-columns: 16px minmax(0, 1fr); } .ev-reasons code { grid-column: 2; } }
