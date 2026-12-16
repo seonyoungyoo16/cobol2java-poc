@@ -29,6 +29,10 @@ public final class Main {
         String pkg = "c2j.generated";
         CompileOptions opts = CompileOptions.DEFAULT;
         boolean trace = false;
+        Path jcl = null;
+        String step = null;
+        String hlq = "C2JCAPT";
+        String codepage = "IBM037";
         java.util.Map<String, Path> inputs = new java.util.LinkedHashMap<>();
         if (cmd.equals("options-flags")) {
             // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
@@ -55,6 +59,10 @@ public final class Main {
                 case "--out" -> out = Path.of(args[++i]);
                 case "--package" -> pkg = args[++i];
                 case "--trace" -> trace = true;
+                case "--jcl" -> jcl = Path.of(args[++i]);
+                case "--step" -> step = args[++i];
+                case "--hlq" -> hlq = args[++i].toUpperCase(java.util.Locale.ROOT);
+                case "--codepage" -> codepage = args[++i];
                 case "--input" -> {
                     String[] kv = args[++i].split("=", 2);
                     inputs.put(kv[0], Path.of(kv[1]));
@@ -84,6 +92,7 @@ public final class Main {
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
             case "deps" -> System.exit(deps(src, copy, out));
             case "boundary" -> System.exit(boundary(src.get(0), copy, out, opts, inputs));
+            case "capture-jcl" -> System.exit(captureJcl(src.get(0), copy, jcl, step, hlq, codepage, out, opts));
             case "coverage-map" -> {
                 Lexer lx = new Lexer(copy);
                 lx.lexFile(src.get(0));
@@ -298,7 +307,7 @@ public final class Main {
         return null;
     }
 
-    private static void collectOpens(List<Ast.Stmt> list, java.util.Map<String, java.util.Set<String>> modes) {
+    static void collectOpens(List<Ast.Stmt> list, java.util.Map<String, java.util.Set<String>> modes) {
         if (list == null) {
             return;
         }
@@ -342,6 +351,26 @@ public final class Main {
 
     static int convert(Path source, List<Path> copy, Path outDir, String pkg) throws IOException {
         return convert(source, copy, outDir, pkg, CompileOptions.DEFAULT);
+    }
+
+    /**
+     * 운영(z/OS) 데이터 수집: 원 Job 의 프로그램 단계에서 실행 전·뒤 스냅샷 Job(pre.jcl·post.jcl), 받을 파일 목록(capture.json),
+     * FTP 명령(ftp.txt)을 outDir 에 쓴다.
+     */
+    static int captureJcl(Path source, List<Path> copy, Path jcl, String step, String hlq, String codepage, Path outDir,
+                          CompileOptions opts) throws IOException {
+        Lexer lx = new Lexer(copy);
+        lx.lexFile(source);
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
+        ZosCapture.Plan p = ZosCapture.plan(Files.readAllLines(jcl, StandardCharsets.ISO_8859_1), m, step, hlq);
+        for (java.util.Map.Entry<String, String> f : ZosCapture.files(p, codepage, jcl.getFileName().toString()).entrySet()) {
+            Path t = outDir.resolve(f.getKey());
+            Files.createDirectories(t.getParent());
+            Files.writeString(t, f.getValue(), StandardCharsets.UTF_8);
+        }
+        System.out.println("capture-jcl: " + p.job() + " " + p.step() + " " + p.program() + ", " + p.dds().size() + " datasets -> " + outDir);
+        p.problems().forEach(x -> System.out.println("  " + x));
+        return 0;
     }
 
     /**

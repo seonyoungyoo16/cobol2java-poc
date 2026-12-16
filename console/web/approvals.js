@@ -119,6 +119,7 @@
                 <td class="hide-sm mono" title="${esc(so.cobolSha256 || '')}">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
               : `<div class="empty sm"><p>현재 변환본으로 실행한 검증이 없습니다. 동등성 검증을 실행한 뒤 승인을 요청하세요.</p></div>`}</section>
           ${App.riskCard(d.risk, d.id)}
+          ${d.state === 'blocked' ? '' : App.captureCard(d.id)}
         </div>
         <div class="stack">
           <section class="card act-card"><div class="card-head"><h2>내 처리</h2><span class="hint">${esc(me.name)} · ${esc(me.roleLabel)}</span></div>${actionCard}</section>
@@ -131,6 +132,7 @@
         </div>
       </div>`}`;
     main.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => openAction(d, runs.length, b.dataset.act)));
+    App.mountCapture(main, d.id);
   };
 
   function openAction(d, runCount, act) {

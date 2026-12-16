@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -242,6 +243,85 @@ public final class Workspace {
         p.put("title", c == null ? null : c.title());
         p.put("summary", c != null && !c.summary().isEmpty() ? c.summary() : origin);
         p.put("origin", origin);
+    }
+
+    // ---------------------------------------------------------------- 운영(z/OS) 데이터 수집
+
+    /** 이 프로그램을 실행하는 Job JCL (의존성 지도 범위의 JCL 폴더). member → 단계 목록. */
+    public synchronized Map<String, List<String>> captureJobs(String id) throws IOException {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        List<Path> roots = graphScope != null ? graphScope.jcl() : List.of();
+        for (Path r : roots) {
+            if (!Files.isDirectory(r)) {
+                continue;
+            }
+            try (var st = Files.list(r)) {
+                for (Path f : st.filter(x -> x.getFileName().toString().toUpperCase(Locale.ROOT).endsWith(".JCL")).sorted().toList()) {
+                    List<String> steps = c2j.conv.ZosCapture.steps(Files.readAllLines(f, StandardCharsets.ISO_8859_1), id);
+                    if (!steps.isEmpty()) {
+                        out.putIfAbsent(f.getFileName().toString(), steps);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 수집 계획: Job JCL member 의 단계로 실행 전·뒤 스냅샷 JCL 과 수집 폴더 파일을 만든다. */
+    public synchronized Map<String, Object> capture(String id, String member, String step, String hlq, String codepage) throws IOException {
+        Analysis a = programs.get(id);
+        if (a == null || a.entry().model() == null) {
+            throw new NotFound("프로그램을 찾을 수 없습니다: " + id);
+        }
+        Map<String, List<String>> jobs = captureJobs(id);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("program", id);
+        List<Map<String, Object>> js = new ArrayList<>();
+        jobs.forEach((k, v) -> js.add(new LinkedHashMap<>(Map.of("member", k, "steps", v))));
+        out.put("jobs", js);
+        if (jobs.isEmpty()) {
+            return out;
+        }
+        String m = member != null && jobs.containsKey(member) ? member : jobs.keySet().iterator().next();
+        Path file = null;
+        for (Path r : graphScope.jcl()) {
+            if (Files.isRegularFile(r.resolve(m))) {
+                file = r.resolve(m);
+                break;
+            }
+        }
+        if (file == null) {
+            throw new NotFound("JCL 을 찾을 수 없습니다: " + m);
+        }
+        String h = hlq == null || hlq.isBlank() ? "C2JCAPT" : hlq.trim().toUpperCase(Locale.ROOT);
+        c2j.conv.ZosCapture.Plan p;
+        try {
+            p = c2j.conv.ZosCapture.plan(Files.readAllLines(file, StandardCharsets.ISO_8859_1), a.entry().model(), step, h);
+        } catch (IllegalArgumentException e) {
+            throw new Governance.Denied(400, "수집 JCL을 만들 수 없습니다: " + e.getMessage());
+        }
+        out.put("member", m);
+        out.put("job", p.job());
+        out.put("step", p.step());
+        out.put("hlq", h);
+        out.put("codepage", codepage == null || codepage.isBlank() ? "IBM037" : codepage);
+        List<Map<String, Object>> dds = new ArrayList<>();
+        for (c2j.conv.ZosCapture.Dd d : p.dds()) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("dd", d.dd());
+            x.put("dsn", d.dsn() + (d.generation() == null ? "" : "(" + d.generation() + ")"));
+            x.put("organization", d.organization());
+            x.put("role", d.role());
+            x.put("recordLength", d.recordLength());
+            x.put("preDsn", d.role().equals("OUTPUT") ? null : d.preDsn());
+            x.put("postDsn", d.role().equals("INPUT") ? null : d.postDsn());
+            x.put("layout", d.layout() != null);
+            dds.add(x);
+        }
+        out.put("dds", dds);
+        out.put("problems", p.problems());
+        out.put("files", c2j.conv.ZosCapture.files(p, (String) out.get("codepage"), m));
+        return out;
     }
 
     // ---------------------------------------------------------------- 의존성 지도
@@ -714,6 +794,10 @@ public final class Workspace {
         out.put("coverage", coverageOf(d));
         Path dv = d.resolve("divergence.json");
         out.put("divergence", Files.isRegularFile(dv) ? Json.parse(Files.readString(dv, StandardCharsets.UTF_8)) : null);
+        for (String[] f : new String[][]{{"threeway", "threeway.json"}, {"zosImport", "zos-import.json"}, {"capture", "capture.json"}}) {
+            Path x = d.resolve(f[1]);
+            out.put(f[0], Files.isRegularFile(x) ? Json.parse(Files.readString(x, StandardCharsets.UTF_8)) : null);
+        }
         Path bd = d.resolve("boundary.json");
         out.put("boundary", Files.isRegularFile(bd) ? Json.parse(Files.readString(bd, StandardCharsets.UTF_8)) : null);
         return out;
