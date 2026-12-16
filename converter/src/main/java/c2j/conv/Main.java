@@ -29,6 +29,7 @@ public final class Main {
         String pkg = "c2j.generated";
         CompileOptions opts = CompileOptions.DEFAULT;
         boolean trace = false;
+        java.util.Map<String, Path> inputs = new java.util.LinkedHashMap<>();
         if (cmd.equals("options-flags")) {
             // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
             try {
@@ -54,6 +55,10 @@ public final class Main {
                 case "--out" -> out = Path.of(args[++i]);
                 case "--package" -> pkg = args[++i];
                 case "--trace" -> trace = true;
+                case "--input" -> {
+                    String[] kv = args[++i].split("=", 2);
+                    inputs.put(kv[0], Path.of(kv[1]));
+                }
                 case "--options" -> {
                     try {
                         opts = CompileOptions.parse(args[++i]);
@@ -78,6 +83,7 @@ public final class Main {
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
             case "deps" -> System.exit(deps(src, copy, out));
+            case "boundary" -> System.exit(boundary(src.get(0), copy, out, opts, inputs));
             case "coverage-map" -> {
                 Lexer lx = new Lexer(copy);
                 lx.lexFile(src.get(0));
@@ -336,6 +342,88 @@ public final class Main {
 
     static int convert(Path source, List<Path> copy, Path outDir, String pkg) throws IOException {
         return convert(source, copy, outDir, pkg, CompileOptions.DEFAULT);
+    }
+
+    /**
+     * 분기 경계 입력: 입력 파일마다 원본 레코드 뒤에 "첫 레코드에서 한 필드만 바꾼" 레코드를 붙여 outDir 에 쓴다.
+     * 만든 근거는 outDir/boundary.json.
+     */
+    static int boundary(Path source, List<Path> copy, Path outDir, CompileOptions opts, java.util.Map<String, Path> inputs) throws IOException {
+        Lexer lx = new Lexer(copy);
+        lx.lexFile(source);
+        CobolProgramModel m = Parser.parse(lx, source.getFileName().toString(), opts);
+        List<BoundaryGen.Case> cases = BoundaryGen.generate(m, inputs.keySet());
+        List<BoundaryGen.Pos> uniques = BoundaryGen.uniqueKeys(m, inputs.keySet());
+        Files.createDirectories(outDir);
+        StringBuilder json = new StringBuilder("{\"program\":\"").append(m.programId).append("\",\"cases\":[");
+        int total = 0;
+        for (java.util.Map.Entry<String, Path> in : inputs.entrySet()) {
+            List<String> lines = Files.exists(in.getValue())
+                    ? new ArrayList<>(Files.readAllLines(in.getValue(), StandardCharsets.ISO_8859_1)) : new ArrayList<>();
+            lines.removeIf(String::isEmpty);
+            if (lines.isEmpty()) {
+                continue;
+            }
+            String template = lines.get(0);
+            int n = lines.size();
+            for (BoundaryGen.Case c : cases) {
+                if (!c.file().equals(in.getKey())) {
+                    continue;
+                }
+                StringBuilder rec = new StringBuilder(template);
+                while (rec.length() < c.offset() + c.length()) {
+                    rec.append(' ');
+                }
+                rec.replace(c.offset(), c.offset() + c.length(), c.value());
+                // 쓰기 파일 키로 가는 위치는 레코드마다 다른 값 (바꾼 필드와 겹치면 그대로 둔다)
+                for (BoundaryGen.Pos u : uniques) {
+                    boolean overlaps = u.offset() < c.offset() + c.length() && c.offset() < u.offset() + u.length();
+                    if (u.file().equals(c.file()) && !overlaps) {
+                        rec.replace(u.offset(), u.offset() + u.length(), BoundaryGen.uniqueValue(u.length(), lines.size() - n + 1));
+                    }
+                }
+                lines.add(rec.toString());
+                if (total++ > 0) {
+                    json.append(',');
+                }
+                java.util.Map<String, Object> v = BoundaryGen.view(c);
+                v.put("record", lines.size());
+                json.append(toJson(v));
+            }
+            Files.write(outDir.resolve(in.getValue().getFileName().toString()), lines, StandardCharsets.ISO_8859_1);
+            System.out.println("boundary: " + in.getKey() + " " + n + " + " + (lines.size() - n) + " records -> " + outDir.resolve(in.getValue().getFileName().toString()));
+        }
+        json.append("]}\n");
+        Files.writeString(outDir.resolve("boundary.json"), json, StandardCharsets.UTF_8);
+        return 0;
+    }
+
+    private static String toJson(java.util.Map<String, Object> v) {
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (java.util.Map.Entry<String, Object> e : v.entrySet()) {
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            sb.append('"').append(e.getKey()).append("\":");
+            if (e.getValue() instanceof Number) {
+                sb.append(e.getValue());
+            } else {
+                sb.append('"');
+                for (char c : String.valueOf(e.getValue()).toCharArray()) {
+                    if (c == '"' || c == '\\') {
+                        sb.append('\\').append(c);
+                    } else if (c < 0x20 || c > 0x7e && c < 0xa0 || c == 0xff) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+                sb.append('"');
+            }
+        }
+        return sb.append('}').toString();
     }
 
     static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts) throws IOException {
