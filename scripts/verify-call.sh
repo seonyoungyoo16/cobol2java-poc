@@ -44,6 +44,13 @@ java -cp build/converter c2j.conv.Main files --src "$SRC" --copy "$CD/cpy" --out
 if [ -n "$OPTIONS" ]; then echo "options: $OPTIONS" > "$W/options.txt"; echo "gnucobol: $GC_FLAGS" >> "$W/options.txt"; fi
 echo "$IN" > "$W/input-dir.txt"
 echo "$DRIVER" > "$W/driver.txt"
+{
+  printf 'program\t%s\n' "$SRC"
+  printf 'driver\t%s\n' "$DRIVER"
+} > "$W/evidence-sources.tsv"
+java -cp build/converter c2j.conv.Main deps --src "$SRC" "$DRIVER" --copy "$CD/cpy" --out "$W/deps.txt"
+sed 's/^/copybook\t/' "$W/deps.txt" >> "$W/evidence-sources.tsv"
+: > "$W/dataset-files.txt"
 
 COB_ENV=""
 JAVA_ENV=()
@@ -54,6 +61,7 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
     if [ -f "$IN/$base.txt" ]; then src="$IN/$base.txt"; else src="$ASCII/$base.txt"; fi
   fi
   txt="$W/input/$assign.txt"
+  [ -n "$src" ] && echo "$src" >> "$W/dataset-files.txt"
   if [ "$assign" = TRNXFILE ]; then
     python harness/make_trnxfl.py "$src" "$txt"
   elif [ -n "$src" ]; then
@@ -111,4 +119,10 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) CP="${CP//;/:}" ;; esac
 )
 
 echo "== [4/4] 산출물 비교"
+set +e
 java -cp build/harness c2j.harness.Compare "$PROG/$NAME" "$W/cobol" "$W/java" "$W/report.md" SYSOUT.txt:0 rc.txt:0
+CMP=$?
+set -e
+IMG_ID="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+java -cp build/harness c2j.harness.Evidence "$W" "$PROG" "$NAME" "$OPTIONS" "$IMG_ID"
+exit $CMP

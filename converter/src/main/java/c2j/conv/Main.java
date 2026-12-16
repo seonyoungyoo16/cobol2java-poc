@@ -75,11 +75,26 @@ public final class Main {
             case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts));
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
+            case "deps" -> System.exit(deps(src, copy, out));
             default -> {
                 usage();
                 System.exit(1);
             }
         }
+    }
+
+    /** 증거 스냅샷용: 원본이 읽는 카피북 파일 경로를 한 줄에 하나씩 (중복 없이) 쓴다. */
+    static int deps(List<Path> src, List<Path> copy, Path out) throws IOException {
+        java.util.Set<String> paths = new java.util.LinkedHashSet<>();
+        for (Path s : src) {
+            Lexer lx = new Lexer(copy);
+            lx.lexFile(s);
+            for (Path p : lx.copybookPaths().values()) {
+                paths.add(p.toString().replace('\\', '/'));
+            }
+        }
+        Files.writeString(out, paths.isEmpty() ? "" : String.join("\n", paths) + "\n", StandardCharsets.UTF_8);
+        return 0;
     }
 
     private static void usage() {
