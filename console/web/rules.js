@@ -8,7 +8,7 @@
     tolerance: { label: '허용 오차', help: '두 값의 차이가 이 값 이하면 받아들입니다. 숫자 필드에만 씁니다.' },
     trim: { label: '뒤 공백 무시', help: '끝 공백만 다르면 받아들입니다.' },
     pattern: { label: '패턴 일치', help: '원본·변환본 값이 모두 이 정규식에 맞으면 받아들입니다. 예) 처리 시각.' },
-    mask: { label: '마스킹', help: '판정은 그대로 두고 화면·증적·AI 전송에서 값을 **** 로 가립니다. 보안관리자가 승인합니다.' },
+    mask: { label: '마스킹', help: '판정은 그대로 두고 검증 결과 화면에서 값을 **** 로 가립니다. 보안관리자가 승인합니다.' },
   };
   const STATE = {
     proposed: ['info', '승인 대기'], approved: ['ok', '적용 중'], rejected: ['err', '반려'], retired: ['mute', '폐기'],
@@ -66,7 +66,7 @@
       <div class="queue" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         <div class="q ${d.rules.some((r) => r.state === 'proposed') ? 'warn' : ''}" style="cursor:default"><span class="q-label">${icon('clock')}승인 대기</span><span class="q-value">${n(d.rules.filter((r) => r.state === 'proposed').length)}<small>건</small></span><span class="q-foot">내가 처리할 수 있는 건 ${n(mine.filter((r) => r.state === 'proposed').length)}건</span></div>
         <div class="q" style="cursor:default"><span class="q-label">${icon('filter')}적용 중인 예외</span><span class="q-value">${n(d.rules.filter((r) => r.state === 'approved' && r.type !== 'mask').length)}<small>건</small></span><span class="q-foot">판정에 "승인된 비교 예외"로 반영</span></div>
-        <div class="q" style="cursor:default"><span class="q-label">${icon('lock')}마스킹</span><span class="q-value">${n(d.rules.filter((r) => r.state === 'approved' && r.type === 'mask').length)}<small>건</small></span><span class="q-foot">화면·증적·AI 전송에서 가림</span></div>
+        <div class="q" style="cursor:default"><span class="q-label">${icon('lock')}마스킹</span><span class="q-value">${n(d.rules.filter((r) => r.state === 'approved' && r.type === 'mask').length)}<small>건</small></span><span class="q-foot">검증 결과 화면에서 가림</span></div>
       </div>
       <section class="card">
         <div class="toolbar"><div class="tabs" role="tablist" aria-label="규칙 상태">${tabs.map(([k, label, fn]) => `<a class="tab" role="tab" href="#/rules?tab=${k}" aria-selected="${k === cur[0]}">${label}<span class="cnt">${d.rules.filter(fn).length}</span></a>`).join('')}</div></div>
@@ -110,7 +110,7 @@
       danger: !proposed,
       body: `${summary(r)}
         ${proposed ? `<fieldset class="field" style="margin-top:14px"><legend>결정</legend>
-          <label class="radio"><input type="radio" name="decision" value="approve" checked><span><b>승인</b><small>${r.type === 'mask' ? '이 필드를 화면·증적·AI 전송에서 가립니다.' : '이 차이를 "승인된 비교 예외"로 받아들입니다.'}</small></span></label>
+          <label class="radio"><input type="radio" name="decision" value="approve" checked><span><b>승인</b><small>${r.type === 'mask' ? '이 필드를 검증 결과 화면에서 가립니다.' : '이 차이를 "승인된 비교 예외"로 받아들입니다.'}</small></span></label>
           <label class="radio"><input type="radio" name="decision" value="reject"><span><b>반려</b><small>사유를 10자 이상 적어 주세요.</small></span></label></fieldset>`
         : `<div class="alert" style="margin-top:12px">${icon('alert')}<div><b>폐기하면 ${esc(r.program)}의 진행 중·확정 승인이 무효가 됩니다</b><p>이 규칙 없이 다시 검토·승인을 받아야 합니다.</p></div></div>`}
         <label class="field" style="margin-top:12px"><span>의견 <small>${proposed ? '반려할 때는 10자 이상' : '폐기 사유 10자 이상'}</small></span><textarea name="comment" rows="2"></textarea></label>

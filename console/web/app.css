@@ -578,3 +578,26 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .rec-fields { grid-column: 1 / -1; margin: 6px 0 2px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; overflow-x: auto; }
 .rec.allowed { background: var(--primary-bg); }
 .rec-fields { font-family: var(--font); white-space: normal; }
+
+/* 원본 커버리지 */
+.cov-ms { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 24px; }
+.cov-m { display: grid; grid-template-columns: 40px 1fr 52px auto; align-items: center; gap: 10px; }
+.cov-l { font-size: 13px; color: var(--text-2); }
+.cov-bar { height: 8px; border-radius: 4px; background: var(--line, #e5e7eb); overflow: hidden; }
+.cov-bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+.cov-v { font-weight: 600; text-align: right; }
+.cov-n { color: var(--text-3); font-size: 12px; }
+.cov-p { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
+.cov-t { margin-top: 12px; width: 100%; border-collapse: collapse; }
+.cov-t th, .cov-t td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line, #eceff3); }
+.cov-t th { font-size: 12px; font-weight: 500; color: var(--text-3); }
+.cov-t th:nth-child(1) { width: 96px; }
+.cov-t th:nth-child(2) { width: 120px; }
+.cov-t th:nth-child(4) { width: 96px; }
+.cov-tg { padding: 0; font-size: 12.5px; white-space: nowrap; align-items: center; }
+.cov-tg input { margin: 0; }
+.code.show-cov .ln.uncov { background: #fff4e5; }
+.code.show-cov .ln.uncov .no { color: #ad6800; background: #ffe7c2; font-weight: 600; }
+.alert > div { min-width: 0; }
+.fld-wrap { max-width: 100%; overflow-x: auto; }
+.rec-fields.rec-line { display: flex; gap: 8px; align-items: center; padding: 2px 0 8px 120px; background: transparent; border: 0; margin: 0; }

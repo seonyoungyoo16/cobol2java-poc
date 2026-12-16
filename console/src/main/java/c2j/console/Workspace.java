@@ -395,6 +395,7 @@ public final class Workspace {
         } else {
             out.put("java", null);
         }
+        out.put("coverage", coverageUnion(id));
         return out;
     }
 
@@ -678,7 +679,106 @@ public final class Workspace {
         Path rc = d.resolve("cobol/rc.txt");
         out.put("rc", Files.isRegularFile(rc) ? Files.readString(rc, StandardCharsets.UTF_8).trim() : null);
         out.put("evidence", evidence.check(d, projectRoot()));
+        out.put("coverage", coverageOf(d));
         return out;
+    }
+
+    /** 실행 기록의 원본 커버리지(coverage.json, c2j.harness.Coverage). 추적 없이 돈 실행은 null. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> coverageOf(Path runDir) throws IOException {
+        Path f = runDir.resolve("coverage.json");
+        return Files.isRegularFile(f) ? (Map<String, Object>) Json.parse(Files.readString(f, StandardCharsets.UTF_8)) : null;
+    }
+
+    /**
+     * 프로그램의 데이터셋을 모두 합친 원본 커버리지. 다시 확인이 필요한(소스가 바뀐) 실행은 줄 번호가 어긋나므로 뺀다.
+     * 한 데이터셋이라도 지난 문단·문장·갈래는 지난 것으로 센다.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> coverageUnion(String program) throws IOException {
+        List<String> datasets = new ArrayList<>();
+        Set<String> paraMissed = null;
+        Set<String> stmtMissed = null;
+        int stmtTotal = 0;
+        int paraTotal = 0;
+        Map<String, Map<String, Object>> arms = new LinkedHashMap<>();
+        for (Map<String, Object> r : runs()) {
+            if (!program.equals(r.get("program"))) {
+                continue;
+            }
+            Object ev = r.get("evidence");
+            if ("stale".equals(ev) || "tampered".equals(ev)) {
+                continue;
+            }
+            String ds = (String) r.get("dataset");
+            Map<String, Object> c = coverageOf(runDir(program, ds));
+            if (c == null) {
+                continue;
+            }
+            datasets.add(ds);
+            Map<String, Object> pc = (Map<String, Object>) c.get("paragraphs");
+            Map<String, Object> sc = (Map<String, Object>) c.get("statements");
+            paraTotal = ((Number) pc.get("total")).intValue();
+            stmtTotal = ((Number) sc.get("total")).intValue();
+            Set<String> pm = new java.util.LinkedHashSet<>((List<String>) pc.get("missed"));
+            paraMissed = paraMissed == null ? pm : intersect(paraMissed, pm);
+            Set<String> sm = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> x : (List<Map<String, Object>>) sc.get("missed")) {
+                sm.add(x.get("file") + ":" + x.get("line") + ":" + x.get("verb"));
+            }
+            stmtMissed = stmtMissed == null ? sm : intersect(stmtMissed, sm);
+            for (Map<String, Object> d : (List<Map<String, Object>>) ((Map<String, Object>) c.get("branches")).get("decisions")) {
+                for (Map<String, Object> a : (List<Map<String, Object>>) d.get("arms")) {
+                    String k = d.get("file") + ":" + d.get("line") + ":" + d.get("id") + ":" + a.get("label");
+                    Map<String, Object> u = arms.computeIfAbsent(k, kk -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("file", d.get("file"));
+                        m.put("line", d.get("line"));
+                        m.put("verb", d.get("verb"));
+                        m.put("label", a.get("label"));
+                        m.put("armLine", a.get("line"));
+                        m.put("hit", false);
+                        m.put("count", 0L);
+                        return m;
+                    });
+                    long cnt = ((Number) a.get("count")).longValue();
+                    u.put("count", ((Number) u.get("count")).longValue() + cnt);
+                    if (Boolean.TRUE.equals(a.get("hit"))) {
+                        u.put("hit", true);
+                    }
+                }
+            }
+        }
+        if (datasets.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("datasets", datasets);
+        out.put("paragraphs", pct(paraTotal, paraTotal - paraMissed.size(), "missed", List.copyOf(paraMissed)));
+        List<Map<String, Object>> sm = new ArrayList<>();
+        for (String k : stmtMissed) {
+            String[] p = k.split(":");
+            sm.add(Map.of("file", p[0], "line", Integer.parseInt(p[1]), "verb", p[2]));
+        }
+        out.put("statements", pct(stmtTotal, stmtTotal - stmtMissed.size(), "missed", sm));
+        List<Map<String, Object>> notTaken = arms.values().stream().filter(a -> !Boolean.TRUE.equals(a.get("hit"))).toList();
+        out.put("branches", pct(arms.size(), arms.size() - notTaken.size(), "notTaken", notTaken));
+        return out;
+    }
+
+    private static Set<String> intersect(Set<String> a, Set<String> b) {
+        Set<String> r = new java.util.LinkedHashSet<>(a);
+        r.retainAll(b);
+        return r;
+    }
+
+    private static Map<String, Object> pct(int total, int hit, String listName, Object list) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("total", total);
+        m.put("hit", hit);
+        m.put("pct", total == 0 ? 100.0 : Math.round(1000.0 * hit / total) / 10.0);
+        m.put(listName, list);
+        return m;
     }
 
     /** 실행 기록의 증거 스냅샷 점검 결과 (RunEvidence). */

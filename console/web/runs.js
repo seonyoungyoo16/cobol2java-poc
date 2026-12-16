@@ -121,6 +121,7 @@
         <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
 
       ${evidenceCard(r.evidence)}
+      ${App.coverageCard(r.coverage, r.program, '이 데이터셋')}
 
       <div class="grid-2" style="margin-top:16px">
         <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
@@ -217,11 +218,18 @@
       <tbody>${a.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="r num">${n(f.count)}</td><td class="r num hide-sm">${n(f.firstRecord)}</td>
         <td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
         <td class="hide-sm nowrap">${f.allowed ? `<span class="badge info">${n(f.allowed)}건 허용</span>` : '<span class="sub">—</span>'}</td></tr>`).join('')}</tbody></table></div>
-      ${a.layout ? '' : '<p class="sub" style="margin:6px 0 0">이 산출물은 카피북 레코드 배치를 만들 수 없어(줄 단위·OCCURS·REDEFINES) 레코드 전체로 비교합니다.</p>'}`;
+      ${a.layout ? '' : `<p class="sub" style="margin:6px 0 0">${a.recLen ? '이 파일은 카피북 레코드 배치를 만들 수 없어(OCCURS·REDEFINES) 레코드 전체로 비교합니다.' : '줄 단위 산출물이라 줄 전체로 비교합니다.'}</p>`}`;
   }
   function recFields(row) {
     if (!row.fields || !row.fields.length) return '';
     const can = App.canProposeRule();
+    // 줄 단위 산출물: 필드 표가 레코드를 되풀이하므로 판정과 규칙 제안만 한 줄로
+    if (row.fields.length === 1 && row.fields[0].field === '줄') {
+      const f = row.fields[0];
+      if (!f.allowedBy && !(can && !f.masked)) return '';
+      return `<div class="rec-fields rec-line">${f.allowedBy ? `<span class="badge info" title="승인된 비교 규칙">예외 ${esc(f.allowedBy)}</span>` : ''}
+        ${can && !f.allowedBy && !f.masked ? `<button class="btn sm" type="button" data-propose="줄" data-numeric="0">규칙 제안</button>` : ''}</div>`;
+    }
     return `<div class="rec-fields"><table class="t fld-t">
       <thead><tr><th>필드</th><th>원본</th><th>변환본</th><th class="r hide-sm">차이</th><th>판정</th>${can ? '<th><span class="vh">규칙</span></th>' : ''}</tr></thead>
       <tbody>${row.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
@@ -229,6 +237,34 @@
         <td class="nowrap">${f.allowedBy ? `<span class="badge info" title="승인된 비교 규칙">예외 ${esc(f.allowedBy)}</span>` : '<span class="badge err">다름</span>'}</td>
         ${can ? `<td class="nowrap">${f.allowedBy || f.masked ? '' : `<button class="btn sm" type="button" data-propose="${esc(f.field)}" data-numeric="${f.delta != null ? 1 : 0}">규칙 제안</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
   }
+
+  /** 원본 커버리지 카드: 문단·문장·분기 막대와 지나지 않은 갈래. 실행 상세와 승인 화면이 같이 쓴다. */
+  App.coverageCard = (cov, program, scope) => {
+    if (!cov) {
+      return `<div class="alert" style="margin-top:12px">${icon('list')}<div><b>원본 커버리지가 없는 실행입니다</b>
+        <p>다시 실행하면 원본을 추적 모드로 한 번 더 돌려 문단·문장·분기 중 어디를 지났는지 남깁니다.</p></div></div>`;
+    }
+    const bar = (label, c) => `<div class="cov-m"><span class="cov-l">${label}</span>
+      <span class="cov-bar" role="img" aria-label="${label} ${c.pct}%"><i style="width:${Math.max(0, Math.min(100, c.pct))}%"></i></span>
+      <span class="cov-v num">${c.pct}%</span><span class="cov-n num">${n(c.hit)}/${n(c.total)}</span></div>`;
+    const b = cov.branches || {};
+    const notTaken = b.notTaken || (b.decisions || []).flatMap((d) => d.arms.filter((a) => !a.hit).map((a) => ({ line: d.line, verb: d.verb, label: a.label, armLine: a.line })));
+    const missedParas = (cov.paragraphs || {}).missed || [];
+    const shown = notTaken.slice(0, 12);
+    return `<section class="card cov-card" style="margin-top:12px" aria-label="원본 커버리지">
+      <div class="card-head"><h2>원본 커버리지 <span class="hint">${esc(scope)} 실행에서 원본 COBOL이 실제로 지난 곳 · GnuCOBOL 추적</span></h2>
+        <a class="btn sm" href="#/programs/${esc(program)}?cov=1">${icon('file')}원본에서 보기</a></div>
+      <div class="card-body">
+        <div class="cov-ms">${bar('분기', b)}${bar('문장', cov.statements)}${bar('문단', cov.paragraphs)}</div>
+        ${missedParas.length ? `<p class="cov-p">지나지 않은 문단 <span class="mono">${missedParas.map(esc).join(', ')}</span></p>` : ''}
+        ${shown.length ? `<div class="tbl-wrap"><table class="tbl cov-t" aria-label="지나지 않은 갈래">
+          <thead><tr><th>원본 줄</th><th>문장</th><th>지나지 않은 갈래</th><th>이동</th></tr></thead>
+          <tbody>${shown.map((a) => `<tr><td class="num">${n(a.line)}</td><td class="mono">${esc(a.verb)}</td><td>${esc(a.label)}</td>
+            <td><a class="btn sm" href="#/programs/${esc(program)}?line=${a.armLine || a.line}&cov=1">${a.armLine || a.line}행</a></td></tr>`).join('')}</tbody></table></div>
+          ${notTaken.length > shown.length ? `<p class="cov-p">외 ${n(notTaken.length - shown.length)}개 갈래는 원본 화면에서 확인할 수 있습니다.</p>` : ''}`
+          : `<p class="cov-p">${icon('check')}모든 갈래를 한 번 이상 지났습니다.</p>`}
+      </div></section>`;
+  };
 
   function evidenceCard(ev) {
     if (!ev) return '';
