@@ -120,6 +120,7 @@
         ${fieldTable(a)}
         <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
 
+      ${divergenceCard(r.divergence, r.program)}
       ${evidenceCard(r.evidence)}
       ${App.coverageCard(r.coverage, r.program, '이 데이터셋')}
 
@@ -265,6 +266,37 @@
           : `<p class="cov-p">${icon('check')}모든 갈래를 한 번 이상 지났습니다.</p>`}
       </div></section>`;
   };
+
+  /** 처음 갈라진 곳: 실행 경로가 갈라진 문장, 또는 같은 경로에서 첫 차이 레코드를 쓴 문장. */
+  function divergenceCard(dv, program) {
+    if (!dv) return '';
+    const at = (x) => x ? `<a class="mono" href="#/programs/${esc(program)}?line=${x.line}">${n(x.line)}행 ${esc(x.verb)}</a>${x.paragraph ? ` <span class="sub">${esc(x.paragraph)}</span>` : ''}` : '<span class="sub">실행 끝</span>';
+    let head;
+    let body;
+    if (!dv.pathSame) {
+      head = `실행 경로가 ${n(dv.index)}번째 문장에서 갈라졌습니다${dv.paragraph ? ` — 문단 <span class="mono">${esc(dv.paragraph)}</span>` : ''}`;
+      body = `<dl class="kv dv-kv">
+          <dt>바로 앞 (같음)</dt><dd>${at(dv.last)}</dd>
+          <dt>원본 다음</dt><dd>${at(dv.cobol)}</dd>
+          <dt>변환본 다음</dt><dd class="dv-j">${at(dv.java)}</dd>
+          <dt>실행한 문장 수</dt><dd class="num">원본 ${n(dv.cobolSteps)} · 변환본 ${n(dv.javaSteps)}</dd>
+        </dl>
+        <p class="cov-p">조건 판정이나 반복 횟수가 이 문장 직전에서 달라졌습니다. 바로 앞 문장의 조건과 그 조건이 읽는 필드부터 확인하세요.</p>`;
+    } else {
+      const p = dv.producer;
+      head = p ? `실행 경로는 같고, 첫 차이 레코드는 <span class="mono">${esc(p.paragraph || '')}</span>의 ${n(p.line)}행 ${esc(p.verb)}가 썼습니다`
+        : '실행 경로는 끝까지 같습니다';
+      body = `<dl class="kv dv-kv">
+          <dt>첫 차이</dt><dd><span class="mono">${esc((dv.firstDiff || {}).file || '')}</span> ${n((dv.firstDiff || {}).record || 0)}번째 레코드</dd>
+          ${p ? `<dt>쓴 문장</dt><dd>${at(p)} <span class="sub">(이 산출물을 쓰는 ${n(p.nth)}번째 실행)</span></dd>` : ''}
+          <dt>실행한 문장 수</dt><dd class="num">원본·변환본 모두 ${n(dv.cobolSteps)}</dd>
+        </dl>
+        <p class="cov-p">흐름은 같고 값이 다릅니다. 이 문장이 내보내는 필드의 PIC·부호·편집 변환을 확인하세요.</p>`;
+    }
+    return `<section class="card dv-card" style="margin-top:12px" aria-label="처음 갈라진 곳">
+      <div class="card-head"><h2>처음 갈라진 곳 <span class="hint">원본·변환본이 실행한 원본 문장 순서를 맞춘 결과</span></h2></div>
+      <div class="card-body"><p class="dv-head">${head}</p>${body}</div></section>`;
+  }
 
   function evidenceCard(ev) {
     if (!ev) return '';

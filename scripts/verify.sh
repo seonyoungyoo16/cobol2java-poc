@@ -214,7 +214,6 @@ if [ -s "$W/cov/trace.txt" ]; then
   java -cp build/converter c2j.conv.Main coverage-map --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/cov/map.tsv" "${CONV_OPTS[@]}" \
     && java -cp build/harness c2j.harness.Coverage "$W/cov/map.tsv" "$W/cov/trace.txt" "$W/coverage.json" \
     || echo "coverage skipped"
-  rm -f "$W/cov/trace.txt"
 fi
 
 echo "== [2/4] 변환 (COBOL → Java)"
@@ -229,9 +228,14 @@ for s in $STUBS; do
 done
 javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 
+# 처음 갈라진 곳을 찾을 추적 실행용으로 실행 전 인덱스 파일 상태를 남겨 둔다
+rm -rf "$W/jtrace"; mkdir -p "$W/jtrace"
+for k in "$W"/java/*.ksds; do [ -f "$k" ] && cp "$k" "$W/jtrace/"; done
+
 echo "== [3/4] 변환된 Java 실행 — carddemo.batch.$CLS"
 CP="$(cygpath -w "$ROOT/build/runtime" 2>/dev/null || echo "$ROOT/build/runtime");$(cygpath -w "$ROOT/$W/java/classes" 2>/dev/null || echo "$ROOT/$W/java/classes")"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) CP="${CP//;/:}" ;; esac
+PATHSEP=";"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) CP="${CP//;/:}"; PATHSEP=":" ;; esac
 ARGS=()
 [ "$USING" = USING ] && ARGS=(--parm "$PARM")
 (
@@ -250,6 +254,23 @@ set +e
 java -cp build/harness c2j.harness.Compare "$PROG/$NAME" "$W/cobol" "$W/java" "$W/report.md" "${COMPARE[@]}"
 CMP=$?
 set -e
+# 불일치면: 추적 호출을 넣은 Java 를 같은 입력으로 한 번 더 돌려 원본 추적과 실행 순서를 맞춘다 (처음 갈라진 문단·문장)
+if [ "$CMP" -ne 0 ] && [ -s "$W/cov/trace.txt" ] && [ -s "$W/cov/map.tsv" ]; then
+  (
+    set +e
+    java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/jtrace/src" --package carddemo.batch --trace "${CONV_OPTS[@]}" > /dev/null \
+      && javac -encoding UTF-8 -cp "build/runtime$PATHSEP$W/java/classes" -d "$W/jtrace/classes" "$W"/jtrace/src/carddemo/batch/*.java \
+      && (
+        cd "$W/jtrace"
+        for m in $MISSING; do rm -f "$m.ksds"; done
+        env "${JAVA_ENV[@]}" C2J_TRACE=trace.txt C2J_FIXED_TIME="$FIXED_TIME" java -Duser.timezone=UTC \
+          -cp "$(cygpath -w "$ROOT/$W/jtrace/classes" 2>/dev/null || echo "$ROOT/$W/jtrace/classes")$PATHSEP$CP" "carddemo.batch.$CLS" "${ARGS[@]}" > /dev/null 2>&1
+        true
+      ) \
+      && java -cp build/harness c2j.harness.Divergence "$W/cov/map.tsv" "$W/cov/trace.txt" "$W/jtrace/trace.txt" "$W/report.json" "$W/divergence.json"
+  ) || echo "divergence skipped"
+fi
+rm -rf "$W/jtrace" "$W/cov"
 # 증거 스냅샷: 원본·카피북·데이터셋·입력·생성 Java·산출물·런타임 해시를 묶고 봉인한다 (콘솔이 "다시 확인 필요"를 계산)
 IMG_ID="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
 java -cp build/harness c2j.harness.Evidence "$W" "$PROG" "$NAME" "$OPTIONS" "$IMG_ID"

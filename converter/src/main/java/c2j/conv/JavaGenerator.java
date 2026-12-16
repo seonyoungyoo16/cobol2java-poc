@@ -49,6 +49,13 @@ public final class JavaGenerator {
     private final StringBuilder body = new StringBuilder();
     private int indent;
     private int tmp;
+    /** 실행 추적 호출을 넣는다 (검증 하네스의 "처음 갈라진 곳" 전용 빌드. 납품 Java 에는 넣지 않는다). */
+    private boolean trace;
+
+    public JavaGenerator traced(boolean on) {
+        this.trace = on;
+        return this;
+    }
 
     public JavaGenerator(CobolProgramModel m, String pkg) {
         this.m = m;
@@ -775,6 +782,9 @@ public final class JavaGenerator {
 
     private void stmt(Stmt s) {
         line("// " + s.at().where() + " " + s.at().text());
+        if (trace && !(s instanceof Sentence)) {
+            line("Trace.at(\"" + s.at().file() + "\", " + s.at().line() + ", \"" + s.at().text().toUpperCase(java.util.Locale.ROOT) + "\");");
+        }
         switch (s) {
             case Move mv -> {
                 StringBuilder sb = new StringBuilder("Cob.move(").append(operand(mv.source()));

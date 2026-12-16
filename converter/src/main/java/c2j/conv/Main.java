@@ -28,6 +28,7 @@ public final class Main {
         Path out = null;
         String pkg = "c2j.generated";
         CompileOptions opts = CompileOptions.DEFAULT;
+        boolean trace = false;
         if (cmd.equals("options-flags")) {
             // 검증 하네스용: 옵션 표기 → 원본(GnuCOBOL) 컴파일 플래그
             try {
@@ -52,6 +53,7 @@ public final class Main {
                 case "--copy" -> copy.add(Path.of(args[++i]));
                 case "--out" -> out = Path.of(args[++i]);
                 case "--package" -> pkg = args[++i];
+                case "--trace" -> trace = true;
                 case "--options" -> {
                     try {
                         opts = CompileOptions.parse(args[++i]);
@@ -72,7 +74,7 @@ public final class Main {
         }
         switch (cmd) {
             case "inventory" -> System.exit(inventory(src, copy, out, opts));
-            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts));
+            case "convert" -> System.exit(convert(src.get(0), copy, out, pkg, opts, trace));
             case "files" -> System.exit(files(src.get(0), copy, out, opts));
             case "layout" -> System.exit(layout(src.get(0), copy, out, opts));
             case "deps" -> System.exit(deps(src, copy, out));
@@ -337,13 +339,17 @@ public final class Main {
     }
 
     static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts) throws IOException {
+        return convert(source, copy, outDir, pkg, opts, false);
+    }
+
+    static int convert(Path source, List<Path> copy, Path outDir, String pkg, CompileOptions opts, boolean trace) throws IOException {
         Lexer lx = new Lexer(copy);
         lx.lexFile(source);
         CobolProgramModel model = Parser.parse(lx, source.getFileName().toString(), opts);
         for (String w : opts.unverifiable()) {
             System.err.println("convert: note: " + w);
         }
-        JavaGenerator.Result r = new JavaGenerator(model, pkg).generate();
+        JavaGenerator.Result r = new JavaGenerator(model, pkg).traced(trace).generate();
         if (!r.ok()) {
             System.err.println("convert: " + model.programId + " cannot be converted (" + r.errors().size() + " issues)");
             for (String e : r.errors()) {

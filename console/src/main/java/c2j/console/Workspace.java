@@ -680,6 +680,8 @@ public final class Workspace {
         out.put("rc", Files.isRegularFile(rc) ? Files.readString(rc, StandardCharsets.UTF_8).trim() : null);
         out.put("evidence", evidence.check(d, projectRoot()));
         out.put("coverage", coverageOf(d));
+        Path dv = d.resolve("divergence.json");
+        out.put("divergence", Files.isRegularFile(dv) ? Json.parse(Files.readString(dv, StandardCharsets.UTF_8)) : null);
         return out;
     }
 
