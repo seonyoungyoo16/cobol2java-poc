@@ -606,3 +606,10 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .dv-head { margin: 0 0 10px; font-weight: 600; }
 .dv-kv dd .sub { color: var(--text-3); }
 .dv-kv .dv-j a { color: var(--err); }
+
+/* 정적 위험 규칙 */
+.risk-score { margin-left: 6px; font-weight: 600; }
+.risk-counts { display: flex; gap: 20px; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.risk-counts b { font-size: 16px; color: var(--text); margin-right: 2px; }
+.risk-t td { vertical-align: top; }
+.risk-msg { white-space: normal; word-break: break-word; min-width: 220px; }

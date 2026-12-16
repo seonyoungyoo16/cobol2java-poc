@@ -324,6 +324,12 @@ final class Approvals {
         return Map.of("items", items, "myTurn", mine);
     }
 
+    /** 높음 등급 위험 규칙 건수 (분석하지 못한 프로그램은 0). */
+    int riskHigh(String id) {
+        Map<String, Object> r = ws.risk(id);
+        return r == null ? 0 : ((Number) r.get("high")).intValue();
+    }
+
     synchronized Map<String, Object> detail(Session s, String id) throws IOException {
         sync();
         Target t = current(id);
@@ -340,6 +346,7 @@ final class Approvals {
         out.put("requestTarget", a.get("target"));
         out.put("conditions", conds);
         out.put("runs", runs);
+        out.put("risk", ws.risk(id));
         List<Map<String, Object>> h = new ArrayList<>();
         for (Map<String, Object> e : history(a)) {
             Map<String, Object> x = new LinkedHashMap<>(e);
@@ -386,7 +393,9 @@ final class Approvals {
         if (comment.isEmpty()) {
             throw new Denied(400, "의견을 적어 주세요.");
         }
-        if (action.equals("review") && !(req.get("checks") instanceof List<?> c && c.size() == 3 && c.stream().allMatch(Boolean.TRUE::equals))) {
+        // 높음 위험 규칙이 있으면 "하나씩 확인했다"는 네 번째 확인 항목까지 받아야 한다
+        int needChecks = 3 + (riskHigh(id) > 0 ? 1 : 0);
+        if (action.equals("review") && !(req.get("checks") instanceof List<?> c && c.size() >= needChecks && c.stream().allMatch(Boolean.TRUE::equals))) {
             throw new Denied(400, "검토 확인 항목을 모두 확인해야 검토를 마칠 수 있습니다.");
         }
         gov.reauth(s, Governance.str(req, "password"), id);
@@ -396,6 +405,9 @@ final class Approvals {
         d.put("cobolSha", t.cobolSha());
         if (action.equals("request")) {
             d.put("runs", curRuns);
+        }
+        if (action.equals("review")) {
+            d.put("riskHigh", riskHigh(id));
         }
         if (action.equals("reject")) {
             d.put("reason", comment);
