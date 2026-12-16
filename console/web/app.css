@@ -624,3 +624,4 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .cap-jcl { margin-top: 10px; padding: 12px 14px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font: 12.5px/1.55 var(--mono, ui-monospace, monospace); overflow-x: auto; white-space: pre; max-height: 420px; }
 .sub-h { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
 .sub-h .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+a.badge-link { text-decoration: none; cursor: pointer; } a.badge-link:hover { filter: brightness(0.95); }

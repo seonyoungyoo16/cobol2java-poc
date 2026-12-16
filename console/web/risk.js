@@ -6,9 +6,11 @@
   const SEV = { high: ['err', '높음'], medium: ['warn', '보통'], low: ['mute', '낮음'] };
   const ORDER = { high: 0, medium: 1, low: 2 };
 
-  App.riskBadge = (grade, score) => {
+  /** 등급 배지. href 를 주면 배지 자체가 링크(표 칸 하나에 항목 하나). */
+  App.riskBadge = (grade, score, href, title) => {
     const [cls, label] = SEV[grade] || SEV.low;
-    return `<span class="badge ${cls}" title="위험 점수 ${n(score || 0)}">${label}<span class="num risk-score">${n(score || 0)}</span></span>`;
+    const tag = href ? 'a' : 'span';
+    return `<${tag} class="badge ${cls}${href ? ' badge-link' : ''}"${href ? ` href="${esc(href)}"` : ''} title="${esc(title || `위험 점수 ${n(score || 0)}`)}">${label}<span class="num risk-score">${n(score || 0)}</span></${tag}>`;
   };
 
   App.riskCard = (risk, program) => {
