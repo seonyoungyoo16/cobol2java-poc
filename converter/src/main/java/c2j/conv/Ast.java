@@ -116,7 +116,15 @@ public final class Ast {
                        List<Stmt> atEnd, List<Stmt> notAtEnd, Token at) implements Stmt {
     }
 
-    public record Write(DataItem record, Expr from, List<Stmt> invalid, List<Stmt> notInvalid, Token at) implements Stmt {
+    public record Write(DataItem record, Expr from, Advancing advancing, List<Stmt> invalid, List<Stmt> notInvalid, Token at)
+            implements Stmt {
+    }
+
+    /** WRITE … BEFORE/AFTER ADVANCING: lines 가 null 이면 PAGE (C01 니모닉 포함). docs/spec/write-advancing.md */
+    public record Advancing(boolean before, Expr lines, Token at) {
+        public boolean page() {
+            return lines == null;
+        }
     }
 
     public record Rewrite(DataItem record, Expr from, List<Stmt> invalid, List<Stmt> notInvalid, Token at) implements Stmt {
