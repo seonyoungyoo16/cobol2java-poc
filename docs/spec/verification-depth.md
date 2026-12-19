@@ -167,5 +167,49 @@ LINAGE·END-OF-PAGE·C02~C12·CSP 니모닉은 운영(z/OS)과 뜻이 달라 진
 
 - Java 컴파일 실패 4건: 모듈 IF 의 패키지 이름 `nist.if` 가 Java 예약어(IF107A, IF112A, `c2j.conv.Nist` 의 이름 규칙 문제),
   다른 SECTION 에 있는 같은 이름의 문단을 같은 메서드 이름으로 생성(SQ114A, SQ124A).
-- 조용한 오변환 6종(11개 프로그램)은 바로 고칠 후속 과제다. 고치기 전까지는 해당 구문을 진단으로 거부하는 것이 안전하다.
+- 조용한 오변환 6종(11개 프로그램)은 세 번째 측정에서 고쳤다.
 
+
+### 세 번째 측정 (2026-12-19, 브랜치 `fix/nist-silent-mismatch`: 두 번째 측정의 조용한 오변환 6종 수정)
+
+각 동작은 작은 COBOL 프로그램을 `c2j-gnucobol:3`(GnuCOBOL 3.1.2, `-fsign=EBCDIC -fassign-clause=external`)에서 먼저 실행해
+표준 출력·상태 코드·파일 바이트를 확인한 뒤 맞췄다. 같은 프로그램이 단위 테스트(`ScaledPictureTest`, `FileStatusParityTest`,
+`VaryingFileTest`, `c2j.rt.FileTest`)의 기댓값이다.
+
+| 구분 | 두 번째 | 세 번째 |
+|---|---|---|
+| 대상 | 458 | 458 |
+| 원본 제외 | 44 | 44 |
+| 같음 | 61 (61/414, 14.7%) | **79 (79/414, 19.1%)** |
+| 결과 다름 | 20 | 4 |
+| Java 컴파일 실패 | 4 | 4 |
+| 변환 거부 | 329 | 327 |
+
+- 두 번째 측정의 조용한 오변환 11개 프로그램(NC101A, NC111A, NC171A, NC250A, IX105A, IX217A, SQ107A, SQ130A, SQ211A, SQ218A, SQ219A)은
+  모두 같음이다. 같은 수정으로 Java 가 비정상 종료하던 SQ115A·SQ116A(순차 파일 I-O)와 SQ220A·SQ221A·SQ224A(가변 길이 READ),
+  거부되던 SQ222A·SQ223A 도 같음이 됐다. 같음에서 다른 판정으로 바뀐 프로그램은 없다.
+- 남은 결과 다름 4건은 모두 Java 비정상 종료다: `CLOSE … REEL`(SQ109M, SQ110M), `END PROGRAM` 뒤 둘째 프로그램(IC222A, IC237A).
+  정상 종료하면서 결과가 다른 프로그램은 이 묶음에서 0건이다.
+
+고친 동작 (GnuCOBOL 3.1.2 실측):
+
+| 구문 | GnuCOBOL 동작 | 변환 |
+|---|---|---|
+| 77 레벨 `REDEFINES` | 01 과 같이 원래 항목의 저장소를 나눠 쓰고, 다시 정의한 항목은 초기화하지 않는다 | 지원 |
+| PICTURE `P` | 저장 자리 없이 소수점 위치만 옮긴다. 9 앞·V 뒤의 P 는 소수 자리(`PP99` = .00dd), 9 뒤의 P 는 끝 0 자리(`9(3)P(4)` = ddd0000). 산술·MOVE·비교·편집 MOVE·BINARY 크기(P 를 뺀 자릿수) 모두 이 값으로 | 지원 (`Pic` 의 scale 이 음수 또는 자릿수보다 큼) |
+| `P` 의 예외 | 9 뒤에 P 가 있는 항목의 DISPLAY 는 자릿수 뒤에 정해지지 않은 바이트를 하나 더 내고, PACKED-DECIMAL 의 P 항목은 MOVE·DISPLAY 가 틀린 자리를 내며, P 항목 → 영숫자 MOVE 는 컴파일 오류 | 진단으로 거부 (`[PIC-P]`). 편집 PICTURE 의 P 도 거부 |
+| `SELECT OPTIONAL` | 없는 파일 OPEN 이 35 가 아니라 05. INPUT 은 빈 파일처럼 읽고(READ 10), I-O·EXTEND 는 파일을 만든다 | 지원 (순차·줄 순차·색인) |
+| 없는 파일 OPEN | OPTIONAL 이 아니면 INPUT·I-O·EXTEND 모두 35, 파일을 만들지 않는다 (전에는 EXTEND 가 파일을 만들고 00) | 지원 |
+| 순차 파일 OPEN I-O | READ 한 레코드 자리에 REWRITE. READ 없이 REWRITE 43, 길이가 다르면 44, 성공하든 44 든 READ 한 상태는 지워짐, I-O 에서 WRITE 48 | 지원. 줄 순차 파일 OPEN I-O 는 GnuCOBOL 도 컴파일 오류 → 진단으로 거부 |
+| `CLOSE … WITH LOCK` | 닫은 뒤 OPEN 은 모드와 상관없이 38. 잠긴 파일을 다시 CLOSE 하면 00 이고 잠금이 풀린다 | 지원. `WITH NO REWIND` 는 보통 CLOSE (전에는 `REWIND` 가 남아 다음 문장으로 읽힘) |
+| 레코드 길이가 여럿인 FD | 최소 = min(RECORD CONTAINS·VARYING 의 최소, 가장 짧은 01), 최대 = max(절의 최대, 가장 긴 01). 최소≠최대면 가변 길이 형식([길이 2바이트 + 00 00] + 데이터)이고 WRITE 길이는 WRITE 에 쓴 01 의 길이. `RECORD CONTAINS 8` 이라도 01 이 5·8 이면 가변, `RECORD 10` + 01 8 도 가변 | 지원 (순차: `.variable(최소, 최대)`) |
+| 가변 길이 READ | 짧은 레코드를 읽으면 레코드 영역의 나머지는 그대로 둔다. DEPENDING ON 항목에 읽은 길이를 넣는다 | 지원 (전에는 READ 가 예외) |
+| DEPENDING ON 길이 | 쓴 레코드보다 길면 레코드 길이로 줄여 쓰고 00, 최소보다 짧으면 44 (전 테스트의 "최대 초과 44" 기대는 실측과 달라 고침) | 지원 |
+| 줄 순차 파일, 길이 다른 01 | WRITE 에 쓴 01 의 길이만큼(뒤 공백 제거) 쓴다 (전에는 가장 긴 01 길이) | 지원 |
+| 색인 파일, 길이 다른 01 | 레코드마다 길이를 둔다. 짧은 레코드 READ 는 나머지 영역 유지. REWRITE 는 REWRITE 에 쓴 01 이 아니라 마지막 READ·WRITE 의 길이만큼 저장(BDB) | 지원. Java 데이터셋은 가변이면 순차와 같은 길이 머리를 붙인다 (GnuCOBOL BDB 파일과는 원래 형식이 다름) |
+| 색인 파일 OPEN EXTEND | WRITE 가능 (전에는 48) | 지원 |
+| `ALL "리터럴"` 비교 | 상대 항목 길이만큼 반복하고 넘치면 자른다 (`ALL "00" = PIC 9 값 0` 참). NC250A 의 P 를 고친 뒤 드러난 결함 | 지원 |
+| 길이가 여럿인 파일의 `WRITE … ADVANCING` | (측정하지 않음) | 진단으로 거부 |
+
+- 기존 변환 결과에 주는 영향: 샘플·CardDemo·taxe-fonciere 를 고치기 전후로 변환해 비교하면 AUTHSVC 의 감사 로그(`SELECT OPTIONAL`,
+  프로그램이 05 를 이미 처리함)와 CBACT01C 의 `WRITE` 에 길이 인자가 붙은 것만 다르다.
