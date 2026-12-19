@@ -190,9 +190,10 @@ public final class Parser {
 
     private void parseSelect() {
         Token at = next();
-        accept("OPTIONAL");
+        boolean optional = accept("OPTIONAL");
         FileDef f = new FileDef(next().text());
         f.at = at;
+        f.optional = optional;
         m.files.put(f.name, f);
         while (!atEof() && peek().kind() != Token.Kind.PERIOD) {
             if (accept("ASSIGN")) {
@@ -312,6 +313,17 @@ public final class Parser {
             } else if (t.is("LINAGE")) {
                 // LINAGE 파일은 GnuCOBOL 이 쪽 번호·LINAGE-COUNTER·END-OF-PAGE 로 ADVANCING 을 달리 쓴다: 아직 변환하지 않는다
                 m.diag(t, "LINAGE", "FD " + name + " LINAGE is not supported");
+            } else if (t.is("RECORD") && (peek().is("CONTAINS") || peek().kind() == Token.Kind.NUMBER)) {
+                // RECORD CONTAINS [n TO] m CHARACTERS: 레코드 길이 범위 (최소와 최대가 다르면 가변 길이 형식)
+                accept("CONTAINS");
+                int first = Integer.parseInt(next().text());
+                if (accept("TO")) {
+                    f.minLength = first;
+                    f.maxLength = Integer.parseInt(next().text());
+                } else {
+                    f.maxLength = first;
+                }
+                accept("CHARACTERS");
             } else if (t.is("VARYING")) {
                 // RECORD IS VARYING IN SIZE [FROM n] [TO m] [CHARACTERS] [DEPENDING ON 항목]
                 f.varying = true;
@@ -351,6 +363,14 @@ public final class Parser {
             DataItem d = new DataItem(level, name, levelTok, section);
             parseClauses(d);
             acceptPeriod();
+            if (d.pic != null && d.pic.scaled()) {
+                // GnuCOBOL 3.1.2 실측: PACKED-DECIMAL 의 P 항목은 MOVE·DISPLAY 가 틀린 자리를 낸다. 편집 PICTURE 의 P 는 다루지 않는다
+                if (!d.pic.isNumeric()) {
+                    m.diag(levelTok, "PIC-P", "PICTURE " + d.pic.text() + ": scaling symbol P in an edited picture is not supported");
+                } else if (d.usage == DataItem.Usage.PACKED) {
+                    m.diag(levelTok, "PIC-P", "PICTURE " + d.pic.text() + " PACKED-DECIMAL: scaling symbol P is not supported");
+                }
+            }
             if (name != null) {
                 byName.computeIfAbsent(name, k -> new ArrayList<>()).add(d);
             }
@@ -391,7 +411,7 @@ public final class Parser {
             lastNon88 = d;
         }
         for (DataItem r : roots) {
-            if (r.redefinesName != null && r.level == 1) {
+            if (r.redefinesName != null && (r.level == 1 || r.level == 77)) {
                 DataItem target = resolveSibling(roots, r, r.redefinesName);
                 r.redefines = target;
             }
@@ -1221,9 +1241,10 @@ public final class Parser {
                 skipStatementTail();
                 return unsupported(v, v.text() + " ADVANCING is supported only for WRITE to a sequential file");
             }
-            if (fd != null && fd.varying) {
+            if (fd != null && fd.variableRecords()) {
                 skipStatementTail();
-                return unsupported(v, "WRITE ADVANCING to a RECORD VARYING file is not supported");
+                return unsupported(v, "WRITE ADVANCING to a file with several record lengths (RECORD VARYING, RECORD CONTAINS m TO n "
+                        + "or 01 records of different lengths) is not supported");
             }
             if (accept("PAGE")) {
                 adv = new Advancing(at.is("BEFORE"), null, at);
@@ -1289,7 +1310,12 @@ public final class Parser {
         while (peek().is("INPUT") || peek().is("OUTPUT") || peek().is("I-O") || peek().is("EXTEND")) {
             String mode = next().text();
             while (peek().kind() == Token.Kind.WORD && m.files.containsKey(peek().text())) {
-                items.add(new OpenItem(mode, next().text()));
+                Token ft = next();
+                if (mode.equals("I-O") && m.files.get(ft.text()).organization.equals("LINE SEQUENTIAL")) {
+                    // GnuCOBOL 3.1.2: "OPEN I-O not allowed on LINE SEQUENTIAL files" (컴파일 오류)
+                    m.diag(ft, "OPEN", "OPEN I-O of LINE SEQUENTIAL file " + ft.text() + " is not allowed");
+                }
+                items.add(new OpenItem(mode, ft.text()));
             }
         }
         if (items.isEmpty()) {
@@ -1300,13 +1326,24 @@ public final class Parser {
 
     private Stmt parseClose(Token v) {
         List<String> files = new ArrayList<>();
+        List<Boolean> lock = new ArrayList<>();
         while (peek().kind() == Token.Kind.WORD && m.files.containsKey(peek().text())) {
             files.add(next().text());
+            boolean withLock = false;
             if (accept("WITH")) {
-                next();
+                if (accept("LOCK")) {
+                    withLock = true;
+                } else if (accept("NO")) {
+                    expect("REWIND"); // 디스크 파일에서는 보통 CLOSE 와 같다
+                } else {
+                    throw new ParseError(peek(), "LOCK or NO REWIND expected after CLOSE … WITH");
+                }
+            } else if (accept("LOCK")) {
+                withLock = true;
             }
+            lock.add(withLock);
         }
-        return new Close(files, v);
+        return new Close(files, lock, v);
     }
 
     private Stmt parseString(Token v) {

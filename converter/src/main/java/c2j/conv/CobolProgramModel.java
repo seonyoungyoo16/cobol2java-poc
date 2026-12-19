@@ -58,6 +58,27 @@ public final class CobolProgramModel {
         public Token at;
         /** FD ... EXTERNAL: 파일 연결과 레코드 영역을 실행 단위가 나눠 쓴다 (RT-41). */
         public boolean external;
+        /** SELECT OPTIONAL: 없는 파일을 열면 05. */
+        public boolean optional;
+
+        /**
+         * 레코드 최소 길이 (GnuCOBOL 3.1.2 실측): RECORD CONTAINS·VARYING 의 최소와 가장 짧은 01 중 작은 값.
+         * 최소가 없으면 가장 짧은 01. 01 이 절의 범위를 벗어나면 cobc 도 경고하고 범위를 넓힌다.
+         */
+        public int recordMin() {
+            int shortest = records.stream().mapToInt(r -> r.length).min().orElse(recordLength);
+            return minLength > 0 ? Math.min(minLength, shortest) : shortest;
+        }
+
+        /** 레코드 최대 길이: RECORD CONTAINS·VARYING 의 최대와 가장 긴 01 중 큰 값. */
+        public int recordMax() {
+            return Math.max(maxLength, recordLength);
+        }
+
+        /** 레코드 길이가 여럿인가: GnuCOBOL 은 최소와 최대가 다르면 가변 길이 형식으로 쓴다. */
+        public boolean variableRecords() {
+            return varying || recordMin() != recordMax();
+        }
 
         public FileDef(String name) {
             this.name = name;

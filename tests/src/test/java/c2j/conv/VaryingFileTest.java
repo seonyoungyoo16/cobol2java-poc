@@ -53,7 +53,7 @@ class VaryingFileTest {
         return new JavaGenerator(Parser.parse(lx, "V.cbl"), "gen").generate();
     }
 
-    /** 레코드마다 길이 머리 + 그 길이만큼 쓰고, 범위를 넘는 길이는 상태 44. CLOSE 가 없어도 내용이 남는다. */
+    /** 레코드마다 길이 머리 + 그 길이만큼 쓰고, 레코드보다 긴 길이는 레코드 길이로 줄인다. CLOSE 가 없어도 내용이 남는다. */
     @Test
     void writesLengthPrefixedRecords() throws Exception {
         JavaGenerator.Result r = convert("SEQUENTIAL");
@@ -71,8 +71,9 @@ class VaryingFileTest {
         } finally {
             c2j.rt.Cob.out = original;
         }
-        assertEquals("44", bos.toString().trim());
-        byte[] expected = {0, 2, 0, 0, 'A', 'B', 0, 6, 0, 0, 'A', 'B', 'C', 'D', 'E', 'F'};
+        // GnuCOBOL 3.1.2 실측: DEPENDING 값 7 은 레코드 길이 6 으로 줄여 쓰고 상태 00 (최소보다 짧을 때만 44)
+        assertEquals("00", bos.toString().trim());
+        byte[] expected = {0, 2, 0, 0, 'A', 'B', 0, 6, 0, 0, 'A', 'B', 'C', 'D', 'E', 'F', 0, 6, 0, 0, 'A', 'B', 'C', 'D', 'E', 'F'};
         assertArrayEquals(expected, Files.readAllBytes(out));
     }
 
@@ -80,6 +81,6 @@ class VaryingFileTest {
     void varyingLineSequentialIsNotConverted() throws Exception {
         JavaGenerator.Result r = convert("LINE SEQUENTIAL");
         assertFalse(r.ok());
-        assertTrue(r.errors().stream().anyMatch(e -> e.contains("RECORD VARYING is supported only")), r.errors().toString());
+        assertTrue(r.errors().stream().anyMatch(e -> e.contains("DEPENDING ON is supported only for ORGANIZATION SEQUENTIAL")), r.errors().toString());
     }
 }
