@@ -242,15 +242,15 @@ public final class JavaGenerator {
                     for (int i = 0; i < f.alternateKeys.size(); i++) {
                         keys.append(", ").append(keySpec(f, f.alternateKeys.get(i), f.alternateDuplicates.get(i)));
                     }
-                    String create = "new IndexedFile(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
-                            + f.recordLength + ", Access." + access + ", " + keys + ")";
+                    String create = optional(f, "new IndexedFile(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
+                            + f.recordLength + ", Access." + access + ", " + keys + ")" + varying(f, org));
                     out.append("    private final IndexedFile ").append(fileVar.get(f.name)).append(" = ")
                             .append(externalFile(f, create)).append(";\n");
                 }
                 case "SEQUENTIAL", "LINE SEQUENTIAL" -> {
                     String cls = org.equals("SEQUENTIAL") ? "SequentialFile" : "LineSequentialFile";
-                    String create = "new " + cls + "(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
-                            + f.recordLength + ")" + varying(f, org);
+                    String create = optional(f, "new " + cls + "(\"" + f.name + "\", \"" + assign + "\", " + area + ", " + status + ", "
+                            + f.recordLength + ")" + varying(f, org));
                     out.append("    private final ").append(cls).append(' ').append(fileVar.get(f.name)).append(" = ")
                             .append(externalFile(f, create)).append(";\n");
                 }
@@ -320,18 +320,31 @@ public final class JavaGenerator {
         }
     }
 
-    /** 가변 길이 순차 파일: .varying(최소, 최대, 길이 항목). DEPENDING ON 이 없으면 쓸 길이를 알 수 없어 변환하지 않는다. */
+    /**
+     * 레코드 길이가 여럿인 파일 (GnuCOBOL 3.1.2 실측, docs/spec/verification-depth.md 8절).
+     * 순차 파일: DEPENDING ON 이 있으면 .varying(최소, 최대, 길이 항목), 없으면 .variable(최소, 최대) — WRITE 길이는 쓴 01 의 길이.
+     * 색인 파일: .variable(최소, 최대). 줄 순차 파일은 길이 머리가 없으므로 WRITE 길이만 넘긴다.
+     */
     private String varying(FileDef f, String org) {
-        if (!f.varying) {
+        if (!f.variableRecords()) {
             return "";
         }
-        DataItem len = f.dependingOn == null ? null : findByName(f.dependingOn, null);
-        if (!org.equals("SEQUENTIAL") || len == null || fieldVar.get(len) == null || len.isTabled()) {
-            errors.add(f.at.where() + " [FILE] RECORD VARYING is supported only for ORGANIZATION SEQUENTIAL with DEPENDING ON: " + f.name);
-            return "";
+        int min = Math.max(f.recordMin(), 1);
+        int max = Math.min(f.recordMax(), f.recordLength);
+        if (f.dependingOn != null) {
+            DataItem len = findByName(f.dependingOn, null);
+            if (!org.equals("SEQUENTIAL") || len == null || fieldVar.get(len) == null || len.isTabled()) {
+                errors.add(f.at.where() + " [FILE] RECORD VARYING DEPENDING ON is supported only for ORGANIZATION SEQUENTIAL: " + f.name);
+                return "";
+            }
+            return ".varying(" + min + ", " + max + ", " + fieldVar.get(len) + ")";
         }
-        int max = f.maxLength > 0 ? f.maxLength : f.recordLength;
-        return ".varying(" + Math.max(f.minLength, 1) + ", " + max + ", " + fieldVar.get(len) + ")";
+        return org.equals("LINE SEQUENTIAL") ? "" : ".variable(" + min + ", " + max + ")";
+    }
+
+    /** SELECT OPTIONAL: 없는 파일을 열면 05. */
+    private static String optional(FileDef f, String create) {
+        return f.optional ? "CobolFile.optional(" + create + ")" : create;
     }
 
     /** EXTERNAL 영역의 실행 단위 이름: 01/77 EXTERNAL 은 항목 이름, EXTERNAL 파일의 레코드는 "FILE 파일이름". 아니면 null. */
@@ -527,7 +540,7 @@ public final class JavaGenerator {
 
     /** 초기화할 것(VALUE 또는 VALUE 없는 숫자 기본 항목)이 하위에 있는지. 없으면 반복문을 만들지 않는다. */
     private static boolean needsInit(DataItem d) {
-        if (d.redefines != null && d.level != 1) {
+        if (d.redefines != null && d.level != 1 && d.level != 77) {
             return false;
         }
         if (d.value != null) {
@@ -624,7 +637,7 @@ public final class JavaGenerator {
 
     /** WORKING-STORAGE 초기화. 표 안 항목은 모든 반복에 같은 값을 넣는다 (OC-08). */
     private void initItem(StringBuilder out, DataItem d, List<String> subs, String ind) {
-        if (d.redefines != null && d.level != 1) {
+        if (d.redefines != null && d.level != 1 && d.level != 77) {
             return;
         }
         if (d.hasOccurs) {
@@ -785,6 +798,25 @@ public final class JavaGenerator {
         }
     }
 
+    /** 9 뒤에 스케일 기호 P 가 붙은(정수 끝 자리가 0 으로 정해진) 숫자 항목. */
+    private static boolean trailingP(DataItem d) {
+        return d != null && d.pic != null && d.pic.isNumeric() && d.pic.scale() < 0;
+    }
+
+    /** P 가 있는 숫자 항목을 영숫자 기본 항목으로 MOVE 하면 GnuCOBOL 3.1.2 가 컴파일하지 않는다 (invalid MOVE statement): 변환도 거부한다. */
+    private void scaledToAlpha(Move mv) {
+        if (!(mv.source() instanceof Ref src) || src.item().pic == null || !src.item().pic.isNumeric() || !src.item().pic.scaled()) {
+            return;
+        }
+        for (Ref t : mv.targets()) {
+            DataItem d = t.item();
+            if (d.isElementary() && d.pic != null && !d.pic.isNumeric() && d.pic.category() != Pic.Category.NUMERIC_EDITED) {
+                errors.add(mv.at().where() + " [PIC-P] MOVE " + src.item().displayName() + " (PICTURE " + src.item().pic.text()
+                        + ") to alphanumeric " + d.displayName() + " is not supported");
+            }
+        }
+    }
+
     private void stmt(Stmt s) {
         line("// " + s.at().where() + " " + s.at().text());
         if (trace && !(s instanceof Sentence)) {
@@ -792,6 +824,7 @@ public final class JavaGenerator {
         }
         switch (s) {
             case Move mv -> {
+                scaledToAlpha(mv);
                 StringBuilder sb = new StringBuilder("Cob.move(").append(operand(mv.source()));
                 for (Ref r : mv.targets()) {
                     sb.append(", ").append(ref(r));
@@ -834,6 +867,13 @@ public final class JavaGenerator {
             }
             case Perform p -> perform(p);
             case Display d -> {
+                for (Expr e : d.items()) {
+                    if (e instanceof Ref r && trailingP(r.item())) {
+                        // GnuCOBOL 3.1.2 는 9 뒤에 P 가 붙은 항목을 DISPLAY 하면 자릿수 뒤에 정해지지 않은 바이트를 하나 더 낸다
+                        errors.add(d.at().where() + " [PIC-P] DISPLAY of " + r.item().displayName() + " (PICTURE "
+                                + r.item().pic.text() + ", trailing P) is not supported");
+                    }
+                }
                 StringBuilder sb = new StringBuilder("Cob.display(");
                 for (int k = 0; k < d.items().size(); k++) {
                     sb.append(k == 0 ? "" : ", ").append(operand(d.items().get(k)));
@@ -841,8 +881,9 @@ public final class JavaGenerator {
                 line(sb.append(");").toString());
             }
             case Read r -> read(r);
-            case Write w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "write(" + advancing(w.advancing()) + ")", w.at());
-            case Rewrite w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "rewrite()", w.at());
+            case Write w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), writeCall(w), w.at());
+            case Rewrite w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(),
+                    rewriteCall(w.record()), w.at());
             case Open o -> {
                 for (OpenItem it : o.items()) {
                     String mode = switch (it.mode()) {
@@ -855,8 +896,8 @@ public final class JavaGenerator {
                 }
             }
             case Close c -> {
-                for (String f : c.files()) {
-                    line(fileExpr(f) + ".close();");
+                for (int k = 0; k < c.files().size(); k++) {
+                    line(fileExpr(c.files().get(k)) + (c.lock().get(k) ? ".closeWithLock();" : ".close();"));
                 }
             }
             case StringStmt st -> {
@@ -1254,6 +1295,27 @@ public final class JavaGenerator {
         }
         line(fv + "." + op + ";");
         branch(fv + ".invalidKey()", invalid, fv + ".ok()", notInvalid);
+    }
+
+    /** 레코드 길이가 여럿인 파일이면 WRITE·REWRITE 에 쓴 01 의 길이를 넘긴다 (GnuCOBOL 은 그 길이만큼 쓴다). */
+    private boolean recordSizeDiffers(DataItem record) {
+        FileDef f = m.files.get(record.fileName);
+        return f != null && f.variableRecords();
+    }
+
+    /** 순차 파일 REWRITE 는 쓴 01 의 길이가 읽은 레코드와 다르면 44. 색인 파일은 런타임이 현재 레코드 길이를 쓴다 (BDB 실측). */
+    private String rewriteCall(DataItem record) {
+        boolean indexed = m.files.get(record.fileName).organization.equals("INDEXED");
+        return "rewrite(" + (recordSizeDiffers(record) && !indexed ? record.length : "") + ")";
+    }
+
+    private String writeCall(Write w) {
+        String adv = advancing(w.advancing());
+        if (!recordSizeDiffers(w.record())) {
+            return "write(" + adv + ")";
+        }
+        String org = m.files.get(w.record().fileName).organization;
+        return org.equals("INDEXED") ? "write(" + w.record().length + ")" : "write(" + (adv.isEmpty() ? "0" : adv) + ", " + w.record().length + ")";
     }
 
     /**
