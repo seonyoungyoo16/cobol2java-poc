@@ -364,7 +364,11 @@ public final class Cob {
             return String.valueOf((char) (fg.fill & 0xFF)).repeat(Math.max(1, n));
         }
         if (x instanceof AllLiteral al) {
-            return al.repeatTo(Math.max(al.text().length(), other instanceof Field f ? f.length() : other.toString().length()));
+            // ALL 리터럴은 상대 항목 길이만큼 반복하고 넘치면 자른다 (GnuCOBOL 3.1.2 실측: ALL "12" = X(1) "1" 은 참, NIST NC250A)
+            if (other instanceof Field f) {
+                return al.repeatTo(f.length());
+            }
+            return al.repeatTo(Math.max(al.text().length(), other.toString().length()));
         }
         return x.toString();
     }

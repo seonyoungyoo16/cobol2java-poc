@@ -136,7 +136,8 @@ public final class Ast {
     public record Open(List<OpenItem> items, Token at) implements Stmt {
     }
 
-    public record Close(List<String> files, Token at) implements Stmt {
+    /** lock 은 files 와 같은 순서로 CLOSE … WITH LOCK 여부. */
+    public record Close(List<String> files, List<Boolean> lock, Token at) implements Stmt {
     }
 
     public record StrPart(Expr source, Expr delimiter) {

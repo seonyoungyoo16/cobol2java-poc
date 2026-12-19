@@ -44,7 +44,14 @@ public record Pic(String text, Category category, int digits, int scale, boolean
                     len++;
                 }
                 case 'P' -> {
-                    edited = edited || false;
+                    // 스케일 기호: 저장 자리는 없고 소수점 위치만 옮긴다 (GnuCOBOL 3.1.2 실측, docs/spec/verification-depth.md 8절).
+                    // 9 앞(또는 V 뒤)의 P 는 소수 자리 (PP99 = .00dd), 9 뒤의 P 는 정수 끝의 0 자리 (9(3)P(4) = ddd0000).
+                    if (afterV || digits == 0) {
+                        afterV = true;
+                        scale++;
+                    } else {
+                        scale--;
+                    }
                 }
                 case 'X' -> {
                     hasX = true;
@@ -89,5 +96,10 @@ public record Pic(String text, Category category, int digits, int scale, boolean
 
     public boolean isNumeric() {
         return category == Category.NUMERIC;
+    }
+
+    /** 스케일 기호 P 가 있는지. */
+    public boolean scaled() {
+        return expand(text).indexOf('P') >= 0;
     }
 }

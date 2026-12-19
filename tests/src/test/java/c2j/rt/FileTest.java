@@ -87,16 +87,28 @@ class FileTest {
         f.write();
         Cob.move(java.math.BigDecimal.valueOf(9), len);
         f.write();
-        assertEquals("44", status.raw(), "length above the VARYING maximum");
+        // GnuCOBOL 3.1.2 실측: 레코드(8)보다 긴 DEPENDING 값은 레코드 길이로 줄여 쓰고 00
+        assertEquals("00", status.raw(), "length above the record size is cut to the record size");
         Cob.move(java.math.BigDecimal.valueOf(1), len);
         f.write();
         assertEquals("44", status.raw(), "length below the VARYING minimum");
         f.close();
-        byte[] expected = {0, 3, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', 0, 8, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', (byte) 'D', (byte) 'E', (byte) 'F', (byte) 'G', (byte) 'H'};
+        byte[] expected = {0, 3, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', 0, 8, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', (byte) 'D', (byte) 'E', (byte) 'F', (byte) 'G', (byte) 'H',
+                0, 8, 0, 0, (byte) 'A', (byte) 'B', (byte) 'C', (byte) 'D', (byte) 'E', (byte) 'F', (byte) 'G', (byte) 'H'};
         assertArrayEquals(expected, Files.readAllBytes(data));
 
+        // READ: 읽은 길이를 DEPENDING 항목에 넣고, 짧은 레코드면 영역의 나머지는 그대로 둔다
         f.open(CobolFile.Mode.INPUT);
-        assertThrows(CobolRuntimeException.class, f::read, "READ of a varying file is not converted yet");
+        all.setRaw("ZZZZZZZZ");
+        f.read();
+        assertEquals("00", status.raw());
+        assertEquals("ABCZZZZZ", all.raw());
+        assertEquals("0003", len.raw());
+        f.read();
+        assertEquals("0008", len.raw());
+        f.read();
+        f.read();
+        assertEquals("10", status.raw());
         f.close();
         System.clearProperty("dd.VAR");
     }
