@@ -841,8 +841,8 @@ public final class JavaGenerator {
                 line(sb.append(");").toString());
             }
             case Read r -> read(r);
-            case Write w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "write", w.at());
-            case Rewrite w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "rewrite", w.at());
+            case Write w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "write(" + advancing(w.advancing()) + ")", w.at());
+            case Rewrite w -> writeLike(w.record(), w.from(), w.invalid(), w.notInvalid(), "rewrite()", w.at());
             case Open o -> {
                 for (OpenItem it : o.items()) {
                     String mode = switch (it.mode()) {
@@ -1252,8 +1252,23 @@ public final class JavaGenerator {
         if (from != null) {
             line("Cob.move(" + operand(from) + ", " + fieldVar.get(record) + ");");
         }
-        line(fv + "." + op + "();");
+        line(fv + "." + op + ";");
         branch(fv + ".invalidKey()", invalid, fv + ".ok()", notInvalid);
+    }
+
+    /**
+     * WRITE … ADVANCING 의 옵션 정수 (docs/spec/write-advancing.md). cobc 처럼 AFTER/BEFORE_LINES 에 줄 수를 더하므로
+     * 음수·큰 줄 수도 GnuCOBOL 과 같은 비트가 된다. ADVANCING 이 없으면 빈 문자열 (write()).
+     */
+    private String advancing(Ast.Advancing a) {
+        if (a == null) {
+            return "";
+        }
+        String side = a.before() ? "BEFORE" : "AFTER";
+        if (a.page()) {
+            return "SequentialFile." + side + "_PAGE";
+        }
+        return "SequentialFile." + side + "_LINES + " + (a.lines() instanceof NumLit ? intExpr(a.lines()) : "(" + intExpr(a.lines()) + ")");
     }
 
     /** INITIALIZE (OC-09): FILLER·REDEFINES 하위는 건너뛰고, 표 원소는 모든 반복을 초기화한다. */
