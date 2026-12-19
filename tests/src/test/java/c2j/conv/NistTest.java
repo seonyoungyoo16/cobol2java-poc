@@ -150,15 +150,20 @@ class NistTest {
         Files.createDirectories(src.resolve("copy"));
         Files.writeString(src.resolve("NC/NC901A.cbl"), PROG.formatted("NC901A", "WRITE PRINT-REC"));
         Files.writeString(src.resolve("NC/NC902A.cbl"), PROG.formatted("NC902A", "WRITE PRINT-REC AFTER ADVANCING 1 LINE"));
+        Files.writeString(src.resolve("NC/NC903A.cbl"), PROG.formatted("NC903A", "DISPLAY PRINT-REC WITH NO ADVANCING"));
         Files.writeString(src.resolve("programs.tsv"), "program\tmodule\trole\tparent\tdata\n"
-                + "NC901A\tNC\tMAIN\tNC901A\t-\nNC902A\tNC\tMAIN\tNC902A\t-\n");
+                + "NC901A\tNC\tMAIN\tNC901A\t-\nNC902A\tNC\tMAIN\tNC902A\t-\nNC903A\tNC\tMAIN\tNC903A\t-\n");
         Path out = tmp.resolve("java");
         assertEquals(0, Nist.runJava(src, out, Path.of("build/runtime"), Set.of("NC"), "2026-12-05 09:30:15", 2));
         assertEquals("RAN", Files.readString(out.resolve("NC/NC901A/status.txt")).trim());
         assertEquals("0", Files.readString(out.resolve("NC/NC901A/run/NC901A.rc")).trim());
         assertTrue(Files.readString(out.resolve("NC/NC901A/run/NC901A.prt"), StandardCharsets.ISO_8859_1).contains("$80.12"),
                 "인쇄 파일을 단계 이름으로 옮겨 둔다");
-        assertEquals("REJECTED", Files.readString(out.resolve("NC/NC902A/status.txt")).trim());
-        assertTrue(Files.readString(out.resolve("NC/NC902A/convert.txt")).contains("WRITE ADVANCING"));
+        // AFTER ADVANCING 1 LINE: LF + 레코드 20바이트, CLOSE 가 줄을 끝내는 LF (GnuCOBOL 3.1.2 와 같은 바이트)
+        assertEquals("RAN", Files.readString(out.resolve("NC/NC902A/status.txt")).trim());
+        assertEquals("\n $80.12             \n",
+                Files.readString(out.resolve("NC/NC902A/run/NC902A.prt"), StandardCharsets.ISO_8859_1));
+        assertEquals("REJECTED", Files.readString(out.resolve("NC/NC903A/status.txt")).trim());
+        assertTrue(Files.readString(out.resolve("NC/NC903A/convert.txt")).contains("NO ADVANCING"));
     }
 }

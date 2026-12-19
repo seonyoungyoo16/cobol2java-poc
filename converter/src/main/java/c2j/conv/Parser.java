@@ -162,6 +162,11 @@ public final class Parser {
                 if (peek().is("EBCDIC")) {
                     ebcdicAlphabets.add(name);
                 }
+            } else if (CHANNEL.matcher(peek().text()).matches() && peek(1).is("IS") && peek(2).kind() == Token.Kind.WORD) {
+                // SPECIAL-NAMES: C01 IS TOP-OF-PAGE (인쇄 채널·CSP 니모닉)
+                String function = next().text().toUpperCase();
+                next();
+                m.mnemonics.put(next().text(), function);
             } else if (peek().is("COLLATING") && peek(1).is("SEQUENCE")) {
                 next();
                 next();
@@ -179,6 +184,9 @@ public final class Parser {
             }
         }
     }
+
+    /** 인쇄 채널(C01~C12)과 CSP: SPECIAL-NAMES 에서 ADVANCING 니모닉으로 이름 붙일 수 있는 기능 이름. */
+    private static final java.util.regex.Pattern CHANNEL = java.util.regex.Pattern.compile("(?i)C(0[1-9]|1[0-2])|CSP");
 
     private void parseSelect() {
         Token at = next();
@@ -301,6 +309,9 @@ public final class Parser {
             Token t = next();
             if (t.is("EXTERNAL")) {
                 f.external = true;
+            } else if (t.is("LINAGE")) {
+                // LINAGE 파일은 GnuCOBOL 이 쪽 번호·LINAGE-COUNTER·END-OF-PAGE 로 ADVANCING 을 달리 쓴다: 아직 변환하지 않는다
+                m.diag(t, "LINAGE", "FD " + name + " LINAGE is not supported");
             } else if (t.is("VARYING")) {
                 // RECORD IS VARYING IN SIZE [FROM n] [TO m] [CHARACTERS] [DEPENDING ON 항목]
                 f.varying = true;
@@ -1200,14 +1211,54 @@ public final class Parser {
         if (accept("FROM")) {
             from = parseOperand();
         }
+        Advancing adv = null;
         if (peek().is("AFTER") || peek().is("BEFORE")) {
-            skipStatementTail();
-            return unsupported(v, "WRITE ADVANCING is not supported");
+            Token at = next();
+            accept("ADVANCING");
+            FileDef fd = m.files.get(rec.item().fileName);
+            String org = fd == null ? "SEQUENTIAL" : fd.organization;
+            if (v.is("REWRITE") || !(org.equals("SEQUENTIAL") || org.equals("LINE SEQUENTIAL"))) {
+                skipStatementTail();
+                return unsupported(v, v.text() + " ADVANCING is supported only for WRITE to a sequential file");
+            }
+            if (fd != null && fd.varying) {
+                skipStatementTail();
+                return unsupported(v, "WRITE ADVANCING to a RECORD VARYING file is not supported");
+            }
+            if (accept("PAGE")) {
+                adv = new Advancing(at.is("BEFORE"), null, at);
+            } else if (peek().kind() == Token.Kind.WORD && m.mnemonics.containsKey(peek().text())) {
+                Token mn = next();
+                String function = m.mnemonics.get(mn.text());
+                if (!function.equals("C01")) {
+                    // GnuCOBOL 3.1.2 는 C02~C12·CSP 도 FF 를 쓴다 (z/OS 의 채널 건너뛰기·줄 바꿈 없음과 다름): 거부한다
+                    skipStatementTail();
+                    return unsupported(v, "WRITE ADVANCING " + mn.text() + " (" + function + ") is not supported; only C01 (top of page)");
+                }
+                adv = new Advancing(at.is("BEFORE"), null, at);
+            } else {
+                Expr n = parseOperand();
+                if (!accept("LINES")) {
+                    accept("LINE"); // LINES 는 생략할 수 있다 (WRITE R AFTER 2)
+                }
+                adv = new Advancing(at.is("BEFORE"), n, at);
+            }
         }
         List<Stmt> invalid = null;
         List<Stmt> notInvalid = null;
+        boolean eop = false;
         while (true) {
-            if (accept("INVALID")) {
+            int k = peek().is("NOT") ? 1 : 0;
+            if (peek(k).is("AT") && isEop(peek(k + 1)) || isEop(peek(k))) {
+                // [NOT] AT END-OF-PAGE: LINAGE 와 함께 쓰는 구문. 문장은 읽고 넘긴다
+                for (int i = 0; i < k; i++) {
+                    next();
+                }
+                accept("AT");
+                next();
+                parseStatements();
+                eop = true;
+            } else if (accept("INVALID")) {
                 accept("KEY");
                 invalid = parseStatements();
             } else if (peek().is("NOT") && peek(1).is("INVALID")) {
@@ -1220,10 +1271,17 @@ public final class Parser {
             }
         }
         accept("END-" + v.text());
+        if (eop) {
+            return unsupported(v, v.text() + " ... END-OF-PAGE is not supported");
+        }
         if (v.is("WRITE")) {
-            return new Write(rec.item(), from, invalid, notInvalid, v);
+            return new Write(rec.item(), from, adv, invalid, notInvalid, v);
         }
         return new Rewrite(rec.item(), from, invalid, notInvalid, v);
+    }
+
+    private static boolean isEop(Token k) {
+        return k.is("END-OF-PAGE") || k.is("EOP");
     }
 
     private Stmt parseOpen(Token v) {

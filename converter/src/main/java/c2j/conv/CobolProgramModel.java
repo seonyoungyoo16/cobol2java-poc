@@ -33,6 +33,8 @@ public final class CobolProgramModel {
     public CompileOptions options = CompileOptions.DEFAULT;
     /** 소스의 PROGRAM COLLATING SEQUENCE 가 EBCDIC 알파벳을 가리킨다. */
     public boolean collateEbcdic;
+    /** SPECIAL-NAMES 의 기능 이름 → 니모닉 이름 (예: TOP-OF-PAGE → C01). WRITE … ADVANCING 니모닉에 쓴다. */
+    public final Map<String, String> mnemonics = new LinkedHashMap<>();
 
     public record Diagnostic(String where, String feature, String message) {
     }

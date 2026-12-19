@@ -4,7 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-/** ORGANIZATION LINE SEQUENTIAL. 읽을 때 짧은 줄은 공백으로 채우고, 쓸 때 뒤 공백을 지운다 (GnuCOBOL과 같음). */
+/**
+ * ORGANIZATION LINE SEQUENTIAL. 읽을 때 짧은 줄은 공백으로 채우고, 쓸 때 뒤 공백을 지운다 (GnuCOBOL과 같음).
+ * ADVANCING 없는 WRITE 만 줄 끝에 LF 를 붙이고, BEFORE/AFTER ADVANCING 이 있으면 줄 바꿈은 ADVANCING 이 쓴다.
+ */
 public final class LineSequentialFile extends SequentialFile {
 
     public LineSequentialFile(String name, String assign, Area record, Field statusField, int recordLength) {
@@ -29,13 +32,16 @@ public final class LineSequentialFile extends SequentialFile {
     }
 
     @Override
-    protected void writeRecord(OutputStream os, byte[] rec) throws IOException {
+    protected void writeRecord(OutputStream os, byte[] rec, int opt) throws IOException {
         int end = recordLength;
         while (end > 0 && rec[end - 1] == ' ') {
             end--;
         }
         os.write(rec, 0, end);
-        os.write('\n');
+        if ((opt & (AFTER | BEFORE)) == 0) {
+            os.write('\n');
+            needsNewline = false;
+        }
     }
 
     /** EXTERNAL 파일: 이 I/O 문장의 FILE STATUS 항목 (RT-41). */
