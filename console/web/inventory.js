@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   const { esc, n, icon } = App;
-  const FILTER_KEYS = ['approval', 'org', 'feature', 'size'];
+  // const FILTER_KEYS = ['approval', 'org', 'feature', 'size'];
+  const FILTER_KEYS = ['org', 'feature', 'size']; // [변환만] 승인 상태 필터 숨김
   const FILTER_LABEL = { approval: '승인 상태', org: '파일', feature: '막는 구문', size: '규모' };
   const SORTS = ['id', 'title', 'lines', 'statements', 'blockers', 'riskScore'];
   const state = { status: 'all', q: '', sort: 'id', dir: 1, f: { approval: [], org: [], feature: [], size: [] } };
@@ -44,12 +45,14 @@
         <div class="actions"><button class="btn" type="button" id="reload">${icon('refresh')}다시 분석</button></div>
       </div>
 
+      <!-- [변환만] 승인 현황 숨김
       <div class="queue" role="group" aria-label="승인 현황">
         <a class="q ${ap.myTurn ? 'warn' : ''}" href="#/approvals?tab=mine"><span class="q-label">${icon('stamp')}내 차례</span><span class="q-value">${n(ap.myTurn)}<small>건</small></span><span class="q-foot">${esc(me.roleLabel)}로 처리할 건</span></a>
         <a class="q" href="#/approvals?tab=requested"><span class="q-label">${icon('review')}검토 대기</span><span class="q-value">${n(acount('requested'))}<small>건</small></span><span class="q-foot">검토자 확인 전</span></a>
         <a class="q" href="#/approvals?tab=reviewed"><span class="q-label">${icon('clock')}승인 대기</span><span class="q-value">${n(acount('reviewed'))}<small>건</small></span><span class="q-foot">이관 승인 전</span></a>
         <a class="q ok" href="#/approvals?tab=approved"><span class="q-label">${icon('check')}확정</span><span class="q-value">${n(acount('approved'))}<small>/ ${n(ap.items.filter((x) => x.state !== 'blocked').length)}</small></span><span class="q-foot">이관 승인 끝난 프로그램 · 보완 필요 ${n(count('blocked'))}개</span></a>
       </div>
+      -->
 
       <div class="grid-main inv-grid">
         <section class="card" aria-labelledby="progTitle">
@@ -65,6 +68,7 @@
         </section>
 
         <div class="stack inv-side">
+          <!-- [변환만] 승인 처리·전환(검증) 현황 숨김
           <section class="card"><div class="card-head"><h2>최근 승인 처리</h2><a class="hint" href="#/approvals?tab=all">전체 보기</a></div>
             ${feed.length ? `<ol class="feed">${feed.map((x) => `<li>${App.avatar(x.last.actorName, x.last.actorRole, true)}<div><p><b>${esc(x.last.actorName)}</b> · ${App.VERB[x.last.action] || esc(x.last.action)} <a class="mono" href="#/approvals/${esc(x.id)}">${esc(x.id)}</a></p><time>${App.fmt(x.last.at)}</time></div></li>`).join('')}</ol>`
               : `<div class="empty sm"><p>아직 승인 처리 기록이 없습니다.</p></div>`}</section>
@@ -89,6 +93,7 @@
               </div>
             </div>
           </section>
+          -->
 
           <section class="card">
             <div class="card-head"><h2>변환을 막는 구문 <span class="hint">많이 나온 순 · 변환기 보완 우선순위</span></h2></div>
@@ -199,32 +204,36 @@
       // 정렬·필터가 함께 있는 머리글: 정렬은 글자 버튼, 필터는 깔때기 버튼
       const th = (s, label, cls, k) => `<th class="${cls || ''}${k && state.f[k].length ? ' filtered' : ''}" ${s ? aria(s) : ''}><span class="th-in">${s ? `<button type="button" class="th-sort" data-sort="${s}">${label}${arrow(s)}</button>` : `<span>${label}</span>`}${k ? fb(k) : ''}</span></th>`;
       document.getElementById('progTable').innerHTML = `
-        <thead><tr>${th('id', '프로그램')}${th('title', '업무 기능')}${th(null, '설명', 'hide-sm col-desc')}${th(null, '소스 파일', 'hide-sm hide-lg')}${th(null, '상태')}${th(null, '승인 상태', '', 'approval')}${th(null, '처리 차례', 'hide-sm')}${th('lines', '코드 줄', 'r hide-sm', 'size')}${th('statements', '문장', 'r hide-sm hide-lg')}${th(null, '파일', 'r hide-sm hide-lg', 'org')}${th('blockers', '막는 구문', 'r', 'feature')}${th('riskScore', '위험', 'hide-sm')}${th(null, '검증', 'hide-sm')}${th(null, '승인', 'hide-sm')}</tr></thead>
+        <thead><tr>${th('id', '프로그램')}${th('title', '업무 기능')}${th(null, '설명', 'hide-sm col-desc')}${th(null, '소스 파일', 'hide-sm hide-lg')}${th(null, '상태')}<!-- [변환만] ${th(null, '승인 상태', '', 'approval')}${th(null, '처리 차례', 'hide-sm')} -->${th('lines', '코드 줄', 'r hide-sm', 'size')}${th('statements', '문장', 'r hide-sm hide-lg')}${th(null, '파일', 'r hide-sm hide-lg', 'org')}${th('blockers', '막는 구문', 'r', 'feature')}<!-- [변환만] ${th('riskScore', '위험', 'hide-sm')}${th(null, '검증', 'hide-sm')}${th(null, '승인', 'hide-sm')} --></tr></thead>
         <tbody>${rows.length ? rows.map((p) => {
           const a = amap[p.id];
           const files = p.files || [];
           return `
-          <tr${a && a.myTurn ? ' class="my-turn"' : ''}>
+          <tr>
             <td data-col="id"><a class="prog" href="#/programs/${esc(p.id)}" title="코드 비교 열기">${esc(p.id)}</a></td>
             <td data-col="title" class="nowrap">${p.title ? esc(p.title) : '<span class="muted">—</span>'}</td>
             <td data-col="summary" class="hide-sm col-desc"><span class="clamp" title="${esc(p.summary || '')}">${p.summary ? esc(p.summary) : '<span class="muted">설명 없음</span>'}</span></td>
             <td data-col="file" class="hide-sm hide-lg mono-sm">${esc(p.file)}</td>
             <td data-col="status">${App.statusBadge(p.status)}</td>
+            <!-- [변환만] 승인·처리 차례 열 숨김
             <td data-col="approval" class="nowrap">${a ? App.badge(a.state) : '<span class="muted">—</span>'}</td>
             <td data-col="turn" class="hide-sm nowrap">${a && a.myTurn ? '<span class="badge warn">내 차례</span>' : '<span class="muted">—</span>'}</td>
+            -->
             <td data-col="lines" class="r hide-sm">${n(p.lines)}</td>
             <td data-col="statements" class="r hide-sm hide-lg">${n(p.statements)}</td>
             <td data-col="files" class="r hide-sm hide-lg" title="${esc(files.map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${files.length ? n(files.length) : '<span class="muted">—</span>'}</td>
             <td data-col="blockers" class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
+            <!-- [변환만] 위험·검증·승인 열 숨김
             <td data-col="risk" class="hide-sm nowrap">${p.risk ? App.riskBadge(p.risk.grade, p.risk.score, `#/approvals/${p.id}`, `높음 ${n(p.risk.high)} · 보통 ${n(p.risk.medium)} · 낮음 ${n(p.risk.low)}`) : '<span class="muted">—</span>'}</td>
             <td data-col="runs" class="hide-sm nowrap">${p.runs ? `<a href="#/runs?program=${esc(p.id)}">${n(p.runs)}회</a>${p.intendedRuns ? `<span class="intended-note" title="다른 곳이 모두 문서화된 규칙으로 설명된 실행"> · 의도한 차이 ${n(p.intendedRuns)}</span>` : ''}` : '<span class="muted">미검증</span>'}</td>
             <td data-col="act" class="hide-sm nowrap">${a && a.state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적 보기</a>` : a && a.state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인 처리</a>` : '<span class="muted">—</span>'}</td>
+            -->
           </tr>`;
-        }).join('') : `<tr><td colspan="14"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>
+        }).join('') : `<tr><td colspan="9"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>
             <p>${[state.status !== 'all' ? `상태 ‘${TABS.find((t) => t[0] === state.status)[1]}’` : '', state.q.trim() ? `검색어 ‘${esc(state.q.trim())}’` : '', ...active().map((k) => `${FILTER_LABEL[k]} ‘${esc(summary(k))}’`)].filter(Boolean).join(', ')} 조건을 모두 만족하는 프로그램이 없습니다.</p>
             <button class="btn sm" type="button" id="resetFilter">조건 모두 지우기</button></div></td></tr>`}
         </tbody>`;
-      document.getElementById('progFoot').innerHTML = `<span>${n(rows.length)}개 표시 / 전체 ${n(progs.length)}개</span><span>원본 기준 GnuCOBOL 3.1.2 · 실행 비교는 동등성 검증 메뉴</span>`;
+      document.getElementById('progFoot').innerHTML = `<span>${n(rows.length)}개 표시 / 전체 ${n(progs.length)}개</span><span>원본 기준 GnuCOBOL 3.1.2</span>`;
       const reset = document.getElementById('resetFilter');
       if (reset) reset.addEventListener('click', () => { state.q = ''; state.status = 'all'; clearFilters(); document.getElementById('q').value = ''; syncTabs(); renderTable(); });
       renderFilterBar(rows.length);

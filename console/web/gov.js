@@ -365,16 +365,18 @@
     navActive = active;
     const nav = [
       ['inventory', '#/', 'grid', '인벤토리'],
-      ['graph', '#/graph', 'link', '의존성 지도'],
+      // [변환만] 변환 외 메뉴는 주석 처리했다. 주석을 풀고 core.js 라우트도 함께 풀면 돌아온다.
+      // ['graph', '#/graph', 'link', '의존성 지도'],
       ['programs', '#/programs', 'code', '코드 비교'],
-      ['runs', '#/runs', 'shield', '동등성 검증'],
-      ['nist', '#/nist', 'check', 'NIST 회귀'],
-      ['javamap', '#/javamap', 'map', 'Java 지도'],
-      ['approvals', '#/approvals', 'stamp', '승인', turn],
-      ['rules', '#/rules', 'filter', '비교 규칙'],
-      canSee('audit') && ['audit', '#/audit', 'list', '감사 기록'],
+      // ['runs', '#/runs', 'shield', '동등성 검증'],
+      // ['nist', '#/nist', 'check', 'NIST 회귀'],
+      // ['javamap', '#/javamap', 'map', 'Java 지도'],
+      // ['approvals', '#/approvals', 'stamp', '승인', turn],
+      // ['rules', '#/rules', 'filter', '비교 규칙'],
+      // canSee('audit') && ['audit', '#/audit', 'list', '감사 기록'],
     ].filter(Boolean);
-    const admin = canSee('admin') ? [['users', '#/admin/users', 'users', '사용자·권한'], ['ai', '#/admin/ai', 'send', 'AI 외부 전송']] : [];
+    // const admin = canSee('admin') ? [['users', '#/admin/users', 'users', '사용자·권한'], ['ai', '#/admin/ai', 'send', 'AI 외부 전송']] : [];
+    const admin = []; // [변환만]
     const link = ([k, href, ic, label, cnt]) => `<a href="${href}" data-nav="${k}" ${active === k ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${cnt ? `<span class="nav-cnt" aria-label="내 차례 ${cnt}건">${cnt}</span>` : ''}</a>`;
     const el = document.getElementById('nav');
     if (el) el.innerHTML = nav.map(link).join('') + (admin.length ? `<span class="nav-group">관리</span>${admin.map(link).join('')}` : '');

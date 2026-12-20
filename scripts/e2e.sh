@@ -14,7 +14,12 @@ PID=$!
 trap 'kill $PID 2>/dev/null || true; rm -rf "$GOV"' EXIT
 for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; kill -0 $PID 2>/dev/null || { cat "$GOV/server.log" >&2; exit 2; }; sleep 0.5; done
 status=0
+# [변환만] 콘솔은 COBOL→Java 변환 화면(인벤토리·코드 비교)만 연다. 숨긴 화면의 테스트는 건너뛴다.
+#   되살릴 때: 아래 HIDDEN 에서 빼고 console/web 의 [변환만] 주석을 푼다.
+HIDDEN="graph javamap nist runs-verdict"
 for t in tests/e2e/*.e2e.cjs; do
+  name="$(basename "$t" .e2e.cjs)"
+  case " $HIDDEN " in *" $name "*) echo "건너뜀(숨긴 화면): $name"; continue ;; esac
   C2J_BASE="http://127.0.0.1:$PORT" node "$t" || status=1
 done
 exit $status

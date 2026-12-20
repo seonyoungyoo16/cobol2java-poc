@@ -483,6 +483,10 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .grid-main.inv-grid { grid-template-columns: minmax(0, 1fr); }
   .inv-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
 }
+/* [변환만] 보조 카드가 '변환을 막는 구문' 하나뿐이라 표 아래 전체 폭을 쓴다: 넓은 화면에서는 항목을 여러 열로 */
+@media (min-width: 1100px) and (max-width: 2199px) {
+  .inv-side .rank { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); column-gap: 24px; }
+}
 .page-head h1 .h-title { font-size: 18px; font-weight: 600; color: var(--text); }
 .prog-desc { max-width: 90ch; margin: 2px 0 8px; }
 .prog-desc .origin { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; }

@@ -129,22 +129,23 @@
   App.skeleton = (rows) => `<div class="card"><div class="card-body stack">${Array.from({ length: rows || 6 }, (_, i) => `<div class="sk" style="width:${92 - (i % 3) * 14}%"></div>`).join('')}</div></div>`;
 
   // ---------- 라우터 ----------
+  // [변환만] COBOL→Java 변환 화면(인벤토리·코드 비교)만 연다. 다른 화면은 주석을 풀면 돌아온다.
   const routes = [
     [/^#?\/?$/, 'inventory', [], 'inventory'],
-    [/^#\/graph\/?$/, 'graph', [], 'graph'],
+    // [/^#\/graph\/?$/, 'graph', [], 'graph'],  // [변환만] 변환 외 화면 숨김
     [/^#\/programs\/?$/, 'code', [], 'programs'],
     [/^#\/programs\/([A-Za-z0-9_-]+)$/, 'code', ['id'], 'programs'],
-    [/^#\/runs\/?$/, 'runs', [], 'runs'],
-    [/^#\/javamap\/?$/, 'javamap', [], 'javamap'],
-    [/^#\/runs\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/, 'run', ['program', 'dataset'], 'runs'],
-    [/^#\/approvals\/?$/, 'approvals', [], 'approvals'],
-    [/^#\/approvals\/([A-Za-z0-9_-]+)$/, 'approval', ['id'], 'approvals'],
-    [/^#\/reports\/([A-Za-z0-9_-]+)$/, 'report', ['id'], 'approvals'],
-    [/^#\/rules\/?$/, 'rules', [], 'rules'],
-    [/^#\/nist\/?$/, 'nist', [], 'nist'],
-    [/^#\/audit\/?$/, 'audit', [], 'audit'],
-    [/^#\/admin\/users\/?$/, 'users', [], 'users'],
-    [/^#\/admin\/ai\/?$/, 'aiPolicy', [], 'ai'],
+    // [/^#\/runs\/?$/, 'runs', [], 'runs'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/javamap\/?$/, 'javamap', [], 'javamap'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/runs\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/, 'run', ['program', 'dataset'], 'runs'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/approvals\/?$/, 'approvals', [], 'approvals'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/approvals\/([A-Za-z0-9_-]+)$/, 'approval', ['id'], 'approvals'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/reports\/([A-Za-z0-9_-]+)$/, 'report', ['id'], 'approvals'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/rules\/?$/, 'rules', [], 'rules'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/nist\/?$/, 'nist', [], 'nist'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/audit\/?$/, 'audit', [], 'audit'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/admin\/users\/?$/, 'users', [], 'users'],  // [변환만] 변환 외 화면 숨김
+    // [/^#\/admin\/ai\/?$/, 'aiPolicy', [], 'ai'],  // [변환만] 변환 외 화면 숨김
   ];
   let renderSeq = 0;
   App.route = async () => {
