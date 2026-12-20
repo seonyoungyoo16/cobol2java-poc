@@ -12,7 +12,7 @@
   App.ACTIONS = {
     LOGIN_OK: '로그인', LOGIN_FAIL: '로그인 실패', ACCOUNT_LOCKED: '계정 잠김', ACCOUNT_UNLOCKED: '잠금 해제', LOGOUT: '로그아웃',
     SESSION_EXPIRED: '세션 만료', DENIED: '권한 없음', REAUTH_FAIL: '본인 확인 실패', PASSWORD_CHANGED: '비밀번호 변경',
-    SOURCE_VIEWED: '소스 조회', JAVA_DOWNLOADED: '변환본 내려받기', RUN_VIEWED: '검증 결과 조회', GRAPH_EXPORTED: '의존성 지도 내보내기',
+    SOURCE_VIEWED: '소스 조회', JAVA_DOWNLOADED: '변환본 내려받기', RUN_VIEWED: '검증 결과 조회', GRAPH_EXPORTED: '의존성 지도 내보내기', JAVAMAP_VIEWED: 'Java 지도 조회', JAVAMAP_REBUILD_REQUESTED: 'Java 지도 다시 만들기 요청', JAVAMAP_REBUILT: 'Java 지도 다시 만들기',
     APPROVAL_REQUESTED: '승인 요청', APPROVAL_REVIEWED: '검토 완료', APPROVAL_APPROVED: '이관 승인', APPROVAL_REJECTED: '반려', APPROVAL_INVALIDATED: '승인 무효',
     EVIDENCE_EXPORTED: '증적 패키지 내려받기', REPORT_VIEWED: '증적 보고서 조회',
     AI_SENT: 'AI 외부 전송', AI_FAILED: 'AI 전송 실패', AI_BLOCKED: 'AI 전송 차단', AI_POLICY_CHANGED: 'AI 정책 변경',
@@ -20,7 +20,8 @@
   };
   App.ACTION_GROUPS = [
     ['접속', ['LOGIN_OK', 'LOGIN_FAIL', 'ACCOUNT_LOCKED', 'ACCOUNT_UNLOCKED', 'LOGOUT', 'SESSION_EXPIRED', 'DENIED', 'REAUTH_FAIL', 'PASSWORD_CHANGED']],
-    ['조회·내려받기', ['SOURCE_VIEWED', 'JAVA_DOWNLOADED', 'RUN_VIEWED', 'REPORT_VIEWED', 'EVIDENCE_EXPORTED', 'GRAPH_EXPORTED']],
+    ['조회·내려받기', ['SOURCE_VIEWED', 'JAVA_DOWNLOADED', 'RUN_VIEWED', 'REPORT_VIEWED', 'EVIDENCE_EXPORTED', 'GRAPH_EXPORTED', 'JAVAMAP_VIEWED']],
+    ['Java 지도', ['JAVAMAP_REBUILD_REQUESTED', 'JAVAMAP_REBUILT']],
     ['승인', ['APPROVAL_REQUESTED', 'APPROVAL_REVIEWED', 'APPROVAL_APPROVED', 'APPROVAL_REJECTED', 'APPROVAL_INVALIDATED']],
     ['AI 외부 전송', ['AI_SENT', 'AI_FAILED', 'AI_BLOCKED', 'AI_POLICY_CHANGED']],
     ['관리', ['USER_CREATED', 'ROLE_CHANGED', 'AUDIT_VERIFIED', 'AUDIT_EXPORTED']],
@@ -101,6 +102,23 @@
       <span class="input">${icon('lock')}<input type="password" name="pw" autocomplete="current-password" value="${esc(App.hintPw(App.session.id))}" required></span></label>`;
 
   // ---------- 로그인 ----------
+  /** 처음 부여된 비밀번호를 그대로 쓰는 계정 목록 (서버가 초기 계정 모드일 때만 내려온다). 누르면 로그인 칸을 채운다. */
+  App.loginAccounts = (hint, current) => {
+    const order = ['dev', 'qa', 'approver', 'sec'];
+    const sorted = [...hint].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    return `<section class="login-accts" aria-labelledby="acctTitle">
+      <div class="acct-head"><h3 id="acctTitle">접속 계정</h3>
+        <p>역할마다 할 수 있는 일이 다릅니다. 계정을 누르면 아이디와 비밀번호가 채워집니다.</p></div>
+      <ul class="acct-list">${sorted.map((a) => `<li><button class="acct" type="button" data-id="${esc(a.id)}" aria-pressed="${a.id === current}">
+        <span class="avatar r-${esc(a.role)}" aria-hidden="true">${esc(a.name.slice(1))}</span>
+        <span class="acct-who"><b>${esc(a.name)}</b><span>${esc(a.dept)}</span></span>
+        <span class="role-tag role-${esc(a.role)}">${esc(a.roleLabel)}</span>
+        <span class="acct-id mono">${esc(a.id)}</span></button></li>`).join('')}</ul>
+      <div class="acct-foot"><span>비밀번호 <b class="mono acct-pw" data-pw="${esc(sorted[0].password)}">••••••••</b> <small>모든 계정 같음</small></span>
+        <button class="btn sm" type="button" data-showpw aria-pressed="false">보기</button></div>
+      <p class="acct-note">처음 로그인할 때 받은 비밀번호입니다. 비밀번호를 바꾼 계정은 이 목록에서 빠집니다.</p>
+    </section>`;
+  };
   App.loginNotice = '';
   App.showLogin = () => {
     stopClock();
@@ -133,12 +151,28 @@
           <button class="btn primary block" type="submit">로그인</button>
           <p class="login-help">비밀번호를 잊었거나 계정이 잠기면 정보보호부 보안관리자에게 잠금 해제를 요청하세요.</p>
         </form>
+        ${hint.length ? App.loginAccounts(hint, seedId) : ''}
         <p class="login-legal">${icon('shield')}인가된 사용자만 접속할 수 있습니다. 접속 및 처리 기록은 내부 규정에 따라 5년간 보관됩니다.</p>
       </section>
     </div>`;
     App.loginNotice = '';
     const f = root.querySelector('#loginForm');
-    f.id.addEventListener('change', () => { const pw = App.hintPw(f.id.value.trim()); if (pw) f.pw.value = pw; });
+    const mark = () => root.querySelectorAll('.acct').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === f.id.value.trim())));
+    f.id.addEventListener('change', () => { const pw = App.hintPw(f.id.value.trim()); if (pw) f.pw.value = pw; mark(); });
+    f.id.addEventListener('input', mark);
+    root.querySelectorAll('.acct').forEach((b) => b.addEventListener('click', () => {
+      f.id.value = b.dataset.id;
+      f.pw.value = App.hintPw(b.dataset.id);
+      root.querySelector('#loginErr').hidden = true;
+      mark();
+      f.querySelector('[type=submit]').focus();
+    }));
+    root.querySelectorAll('[data-showpw]').forEach((b) => b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? '숨기기' : '보기';
+      root.querySelectorAll('.acct-pw').forEach((x) => { x.textContent = on ? x.dataset.pw : '••••••••'; });
+    }));
     const err = (m) => { const e = root.querySelector('#loginErr'); e.innerHTML = `${icon('alert')}<div><p>${m}</p></div>`; e.hidden = false; };
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -334,6 +368,7 @@
       ['graph', '#/graph', 'link', '의존성 지도'],
       ['programs', '#/programs', 'code', '코드 비교'],
       ['runs', '#/runs', 'shield', '동등성 검증'],
+      ['javamap', '#/javamap', 'map', 'Java 지도'],
       ['approvals', '#/approvals', 'stamp', '승인', turn],
       canSee('audit') && ['audit', '#/audit', 'list', '감사 기록'],
     ].filter(Boolean);
