@@ -170,7 +170,8 @@ final class Evidence {
                 boolean same = Boolean.TRUE.equals(a.get("same")) && String.valueOf(a.get("cobolSha256")).equals(a.get("javaSha256"));
                 sb.append("<tr><td>").append(e(r.get("dataset"))).append("</td><td>").append(e(a.get("file"))).append("</td><td>").append(e(a.get("records")))
                         .append("</td><td>").append(e(a.get("cobolBytes"))).append("</td><td><code>").append(e(a.get("cobolSha256"))).append("</code></td><td>")
-                        .append(same ? "같음" : "다름").append("</td></tr>");
+                        .append(same ? "같음" : a.get("intended") instanceof Map<?, ?> i
+                                ? "의도한 차이 (규칙 " + e(i.get("rule")) + " " + e(i.get("title")) + ", " + e(i.get("lines")) + "줄)" : "다름").append("</td></tr>");
             }
         }
         sb.append("</table><p>실행별 증거 스냅샷(원본·카피북·데이터셋·런타임 해시)과 봉인:</p><table><tr><th>실행</th><th>스냅샷 시각</th><th>봉인 SHA-256</th><th>상태</th></tr>");

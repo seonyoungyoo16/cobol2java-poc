@@ -217,7 +217,7 @@
             <td data-col="files" class="r hide-sm hide-lg" title="${esc(files.map((f) => `${f.dd} (${orgLabel(f.organization)})`).join(', '))}">${files.length ? n(files.length) : '<span class="muted">—</span>'}</td>
             <td data-col="blockers" class="r">${p.blockers ? `<span style="color:#ad6800;font-weight:600">${n(p.blockers)}</span>` : '<span style="color:var(--text-3)">0</span>'}</td>
             <td data-col="risk" class="hide-sm nowrap">${p.risk ? App.riskBadge(p.risk.grade, p.risk.score, `#/approvals/${p.id}`, `높음 ${n(p.risk.high)} · 보통 ${n(p.risk.medium)} · 낮음 ${n(p.risk.low)}`) : '<span class="muted">—</span>'}</td>
-            <td data-col="runs" class="hide-sm nowrap">${p.runs ? `<a href="#/runs?program=${esc(p.id)}">${n(p.runs)}회</a>` : '<span class="muted">미검증</span>'}</td>
+            <td data-col="runs" class="hide-sm nowrap">${p.runs ? `<a href="#/runs?program=${esc(p.id)}">${n(p.runs)}회</a>${p.intendedRuns ? `<span class="intended-note" title="다른 곳이 모두 문서화된 규칙으로 설명된 실행"> · 의도한 차이 ${n(p.intendedRuns)}</span>` : ''}` : '<span class="muted">미검증</span>'}</td>
             <td data-col="act" class="hide-sm nowrap">${a && a.state === 'approved' ? `<a href="#/reports/${esc(p.id)}">증적 보기</a>` : a && a.state !== 'blocked' ? `<a href="#/approvals/${esc(p.id)}">승인 처리</a>` : '<span class="muted">—</span>'}</td>
           </tr>`;
         }).join('') : `<tr><td colspan="14"><div class="empty">${icon('filter')}<h3>조건에 맞는 프로그램이 없습니다</h3>

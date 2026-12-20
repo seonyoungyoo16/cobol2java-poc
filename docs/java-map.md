@@ -81,7 +81,7 @@ VERIFY_DIRS="out/verify ../cobol2java-poc/out/verify" ./scripts/java-map.sh   # 
 - 화면(내장 브라우저, 1440px): 전체 보기 → 이자 배치 → INTCALC 카드의 메모(대조 4건 일치, 문단 5개 → 메서드), 흐름 "포털 로그인" 6단계 재생.
 - 네트워크: 페이지를 여는 동안 요청은 `GET /` 1건뿐.
 - node 테스트 7개: 콘솔용 요약이 지도 메모·노드·선 개수와 같음, 빌드 성공·전부 배정·전부 설명, 변환본마다 메모(문단 수가 Java와 같음), CBTRN02C 데이터셋 선이 `files` OPEN 모드와 같음, 페이지가 바깥 주소를 불러오지 않음, 이름표가 빠지면 실패, 같은 입력 → 같은 지도.
-- 본 checkout 기록까지 붙였을 때 CBACT01C·CBTRN03C의 `opt-bin-low`(2026-12-06)는 불일치 기록으로 표시된다. 지도는 기록을 그대로 보여 줄 뿐이고, 이 불일치의 원인은 이번 작업에서 보지 않았다.
+- CBACT01C·CBTRN03C의 `opt-bin-low`(TRUNC=BIN)는 화면 출력의 숫자 표시 형식만 다른 **의도한 차이**(규칙 ID-01, [compile-options.md](spec/compile-options.md))다. 비교기 판정이 `INTENDED`인 실행은 「원본 대조됨」으로 세고, 실행 문구와 지도 머리에 규칙과 예시를 따로 보인다. 판정이 없는 예전 기록(2026-12-20 이전)은 그대로 불일치로 보이므로 `verify.sh`로 다시 돌린다.
 
 ## 미검증·한계
 

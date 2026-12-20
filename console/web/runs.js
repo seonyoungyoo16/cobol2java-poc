@@ -21,6 +21,18 @@
     tampered: { cls: 'err', label: '기록 변경됨', tip: '실행 기록이나 증거 파일이 실행 뒤에 바뀌었습니다' },
     none: { cls: 'mute', label: '스냅샷 없음', tip: '증거 스냅샷을 남기기 전 형식의 실행입니다. 다시 실행하면 생깁니다' },
   };
+  // 실행 판정 (Compare.Verdict): SAME 모두 같음 · INTENDED 다른 곳이 모두 문서화된 규칙으로 설명됨 · DIFF 설명되지 않는 차이
+  App.verdict = (r) => r.verdict || (r.allSame ? 'SAME' : 'DIFF');
+  const VERDICT = {
+    SAME: { cls: 'ok', ic: 'check', label: '통과' },
+    INTENDED: { cls: 'intended', ic: 'equal', label: '의도한 차이' },
+    DIFF: { cls: 'err', ic: 'x', label: '불일치' },
+  };
+  App.verdictBadge = (r, labels) => {
+    const v = VERDICT[App.verdict(r)];
+    const label = (labels && labels[App.verdict(r)]) || v.label;
+    return `<span class="badge ${v.cls}"${App.verdict(r) === 'INTENDED' ? ' title="다른 곳이 모두 문서화된 의도한 차이 규칙으로 설명됩니다"' : ''}>${icon(v.ic)}${esc(label)}</span>`;
+  };
   App.evidenceBadge = (state) => { const e = EVIDENCE[state] || EVIDENCE.none; return `<span class="badge ${e.cls}" title="${esc(e.tip)}">${esc(e.label)}</span>`; };
 
   // ---------------------------------------------------------------- 목록
@@ -31,7 +43,9 @@
     const amap = Object.fromEntries(ap.items.map((x) => [x.id, x]));
     const prog = query.program || '';
     const list = prog ? runs.filter((r) => r.program === prog || (r.subprograms || []).includes(prog)) : runs;
-    const pass = runs.filter((r) => r.allSame).length;
+    const pass = runs.filter((r) => App.verdict(r) === 'SAME').length;
+    const intended = runs.filter((r) => App.verdict(r) === 'INTENDED').length;
+    const bad = runs.length - pass - intended;
     const programs = new Set(runs.map((r) => r.program)).size;
     main.innerHTML = `
       <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><span>동등성 검증</span></div>
@@ -40,9 +54,10 @@
           <p class="page-sub">같은 입력으로 원본 COBOL과 변환된 Java를 실행해 산출물을 바이트 단위로 비교한 기록입니다.</p></div>
       </div>
       ${runs.length ? `
-      <div class="queue" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="queue">
         <div class="q ok" style="cursor:default"><span class="q-label">${icon('check')}통과</span><span class="q-value">${n(pass)}<small>/ ${n(runs.length)}회</small></span><span class="q-foot">모든 산출물이 원본과 같음</span></div>
-        <div class="q ${runs.length - pass ? 'err' : ''}" style="cursor:default"><span class="q-label">${icon('x')}불일치</span><span class="q-value">${n(runs.length - pass)}<small>회</small></span><span class="q-foot">하나 이상의 산출물이 다름</span></div>
+        <div class="q ${intended ? 'intended' : ''}" style="cursor:default"><span class="q-label">${icon('equal')}의도한 차이</span><span class="q-value">${n(intended)}<small>회</small></span><span class="q-foot">다른 곳이 모두 문서화된 규칙으로 설명됨</span></div>
+        <div class="q ${bad ? 'err' : ''}" style="cursor:default"><span class="q-label">${icon('x')}불일치</span><span class="q-value">${n(bad)}<small>회</small></span><span class="q-foot">설명되지 않는 차이가 있음</span></div>
         <div class="q" style="cursor:default"><span class="q-label">${icon('code')}검증한 프로그램</span><span class="q-value">${n(programs)}<small>개</small></span><span class="q-foot">데이터셋 ${n(new Set(runs.map((r) => r.dataset)).size)}종</span></div>
       </div>` : ''}
       <section class="card">
@@ -51,16 +66,17 @@
         </div>
         ${list.length ? `
         <div class="table-wrap"><table class="t">
-          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="hide-sm">증거</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
+          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="hide-sm">증거</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">컴파일 옵션</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
           <tbody>${list.map((r) => { const subs = (r.subprograms || []).join(' · '); const note = App.datasetNote(r.dataset); const names = r.artifactNames.join(' · '); return `
             <tr>
               <td class="nowrap"><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
               <td class="hide-sm mono ell" ${subs ? `title="CALL ${esc(subs)}"` : ''}>${subs ? esc(subs) : '<span class="sub">—</span>'}</td>
               <td class="nowrap">${esc(App.dataset(r.dataset))}</td>
               <td class="hide-lg ell" ${note ? `title="${esc(note)}"` : ''}>${note ? esc(note) : '<span class="sub">—</span>'}</td>
-              <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
+              <td class="nowrap">${App.verdictBadge(r)}</td>
               <td class="hide-sm nowrap">${App.evidenceBadge(r.evidence)}</td>
               <td class="r num hide-sm">${n(r.sameArtifacts)}/${n(r.artifacts)}</td>
+              <td class="hide-lg mono ell" ${r.options ? `title="${esc(r.options)}"` : ''}>${r.options ? esc(r.options) : '<span class="sub">기본</span>'}</td>
               <td class="hide-lg mono ell" title="${esc(names)}">${esc(names)}</td>
               <td class="r hide-sm">${n(r.records)}</td>
               <td class="hide-sm">${amap[r.program] ? `<a href="#/approvals/${esc(r.program)}">${App.badge(amap[r.program].state)}</a>` : '—'}</td>
@@ -81,6 +97,9 @@
     if (!alive()) return;
     const arts = r.artifactDetails;
     const failed = arts.filter((a) => !a.same);
+    const unexplained = failed.filter((a) => !a.intended);
+    const verdict = App.verdict(r);
+    const proofCls = { SAME: 'ok', INTENDED: 'intended', DIFF: 'err' }[verdict];
     const recTotal = arts.filter((a) => a.file !== 'rc.txt').reduce((s, a) => s + a.records, 0);
     const state = { file: query.file || (failed[0] || arts[0]).file, onlyDiff: failed.length > 0, from: 0 };
 
@@ -88,17 +107,19 @@
       <div class="crumbs"><a href="#/">인벤토리</a><span>/</span><a href="#/runs">동등성 검증</a><span>/</span><span class="mono">${esc(r.program)}</span><span>/</span><span>${esc(App.dataset(r.dataset))}</span></div>
       <div class="page-head">
         <div><h1><span class="mono">${esc(r.program)}</span><span style="font-weight:400;color:var(--text-2)">· ${esc(App.dataset(r.dataset))}</span></h1>
-          <p class="page-sub">${esc(App.datasetNote(r.dataset))}${App.datasetNote(r.dataset) ? ' · ' : ''}실행 <span class="num">${App.time(r.generatedAt)}</span></p></div>
+          <p class="page-sub">${esc(App.datasetNote(r.dataset))}${App.datasetNote(r.dataset) ? ' · ' : ''}${r.options ? `컴파일 옵션 <span class="mono">${esc(r.options)}</span> · ` : ''}실행 <span class="num">${App.time(r.generatedAt)}</span></p></div>
         <div class="actions"><a class="btn" href="#/programs/${esc(r.program)}">${icon('code')}코드 비교</a>
           <button class="btn" type="button" data-copy="${esc(rerun(r))}">${icon('terminal')}재실행 명령 복사</button></div>
       </div>
 
-      <section class="proof ${r.allSame ? 'ok' : 'err'}" aria-label="동등성 판정">
+      <section class="proof ${proofCls}" aria-label="동등성 판정">
         <div class="gate">
           <span class="gate-label">동등성 판정</span>
-          <span class="gate-state">${icon(r.allSame ? 'check' : 'x')}${r.allSame ? '통과' : '불일치'}</span>
-          <span class="gate-sub">${r.allSame ? `산출물 ${n(arts.length)}개 모두 바이트 단위로 같습니다` : `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다릅니다`}<br>비교 레코드 <span class="num">${n(recTotal)}</span>개</span>
-          ${!r.allSame && r.coveredByRules ? `<span class="badge info" style="margin-top:8px">${icon('filter')}승인된 비교 예외로 통과</span>` : ''}
+          <span class="gate-state">${icon(VERDICT[verdict].ic)}${VERDICT[verdict].label}</span>
+          <span class="gate-sub">${verdict === 'SAME' ? `산출물 ${n(arts.length)}개 모두 바이트 단위로 같습니다`
+            : verdict === 'INTENDED' ? `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다르고, 다른 곳 ${n(failed.reduce((s, a) => s + a.intended.lines, 0))}줄이 모두 규칙 ${n(new Set(failed.map((a) => a.intended.rule)).size)}개로 설명됩니다`
+            : `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다릅니다`}<br>비교 레코드 <span class="num">${n(recTotal)}</span>개</span>
+          ${verdict === 'DIFF' && r.coveredByRules ? `<span class="badge info" style="margin-top:8px">${icon('filter')}승인된 비교 예외로 통과</span>` : ''}
         </div>
         <div class="prints">${arts.map((a) => `
           <div class="print">
@@ -107,12 +128,13 @@
               <span>원본</span><code title="${esc(a.cobolSha256)}">${esc(a.cobolSha256)}</code>
               <span>변환본</span><code class="${a.same ? '' : 'diff'}" title="${esc(a.javaSha256)}">${esc(a.javaSha256)}</code>
             </span>
-            <span style="text-align:right">${a.same ? `<span class="badge ok">${icon('check')}일치</span>` : `<span class="badge err">${icon('x')}불일치</span>`}
+            <span style="text-align:right">${a.same ? `<span class="badge ok">${icon('check')}일치</span>` : a.intended ? `<span class="badge intended">${icon('equal')}의도한 차이</span>` : `<span class="badge err">${icon('x')}불일치</span>`}
               <span class="sub num" style="display:block;color:var(--text-3);font-size:12px;margin-top:2px">${App.bytes(a.cobolBytes)}${a.same ? '' : ` → ${App.bytes(a.javaBytes)}`}</span></span>
           </div>`).join('')}</div>
       </section>
 
-      ${failed.map((a) => `
+      ${failed.filter((a) => a.intended).map((a) => intendedCard(a)).join('')}
+      ${unexplained.map((a) => `
       <div class="alert err" style="margin-top:12px">${icon('alert')}<div>
         <b>${esc(a.file)} — ${a.diffRecord > 0 ? `${n(a.diffRecord)}번째 레코드의 ${n(a.diffOffsetInRecord + 1)}번째 바이트부터 다릅니다` : '한쪽 산출물이 없습니다'}</b>
         <p>원본 ${n(a.records)}건 · 변환본 ${n(a.javaRecords)}건 (파일 위치 ${n(a.diffFileOffset)})</p>
@@ -285,6 +307,31 @@
   }
 
   /** 처음 갈라진 곳: 실행 경로가 갈라진 문장, 또는 같은 경로에서 첫 차이 레코드를 쓴 문장. */
+  // 의도한 차이 규칙의 설명 (harness IntendedDiff). 판정은 비교기가 하고, 화면은 근거만 보여 준다
+  const RULES = {
+    'ID-01': {
+      why: 'GnuCOBOL은 <span class="mono">-fnotrunc</span>(TRUNC=BIN)로 컴파일하면 BINARY가 아닌 숫자 항목도 소수점 없이 보이고 부호 위치를 옮깁니다. IBM TRUNC(BIN)은 BINARY 항목의 자르기만 바꾸므로 변환본은 기본 표시 형식을 유지합니다.',
+      cond: '컴파일 옵션에 TRUNC=BIN이 있는 실행의 화면 출력(SYSOUT)만',
+      how: '다른 줄마다 변환본의 숫자 표시를 같은 숫자열·같은 부호에 소수점 없는 형식(존 십진수는 뒤 부호, COMP-3은 앞 부호)으로 바꿔 원본과 바이트까지 같은지 확인합니다. 한 줄이라도 설명되지 않으면 불일치로 판정합니다.',
+    },
+  };
+  function intendedCard(a) {
+    const i = a.intended;
+    const rule = RULES[i.rule] || {};
+    return `
+      <div class="alert intended" style="margin-top:12px">${icon('equal')}<div>
+        <b>${esc(a.file)} — 다른 ${n(i.lines)}줄이 모두 「${esc(i.title)}」 규칙으로 설명됩니다</b>
+        ${rule.why ? `<p>${rule.why}</p>` : ''}
+        <div class="intended-pair"><span>원본</span><code>${esc(i.cobol)}</code><span>변환본</span><code>${esc(i.java)}</code></div>
+        <dl class="rule-kv">
+          <dt>규칙</dt><dd><span class="mono">${esc(i.rule)}</span> ${esc(i.title)} · 근거 문서 <span class="mono">${esc(i.doc)}</span></dd>
+          ${rule.cond ? `<dt>적용 조건</dt><dd>${esc(rule.cond)}</dd>` : ''}
+          ${rule.how ? `<dt>판정 방법</dt><dd>${esc(rule.how)}</dd>` : ''}
+          <dt>설명된 줄</dt><dd class="num">${n(i.lines)} / ${n(i.lines)}줄 (첫 차이 ${n(i.firstLine)}번째 줄)</dd>
+        </dl>
+        <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`;
+  }
+
   function divergenceCard(dv, program) {
     if (!dv) return '';
     const at = (x) => x ? `<a class="mono" href="#/programs/${esc(program)}?line=${x.line}">${n(x.line)}행 ${esc(x.verb)}</a>${x.paragraph ? ` <span class="sub">${esc(x.paragraph)}</span>` : ''}` : '<span class="sub">실행 끝</span>';

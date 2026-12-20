@@ -114,7 +114,7 @@
                 <td class="hide-sm hide-lg mono nowrap" ${r.calledBy ? `title="${esc(r.calledBy)}의 CALL로 실행"` : ''}>${r.calledBy ? esc(r.calledBy) : '<span class="sub">—</span>'}</td>
                 <td class="hide-sm mono nowrap" ${r.missing ? `title="${esc(r.missing)} 없이 실행"` : ''}>${r.missing ? esc(r.missing) : '<span class="sub">—</span>'}</td>
                 <td class="r">${n(r.records)}</td>
-                <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}같음</span>` : '<span class="badge err">다름</span>'}</td>
+                <td class="nowrap">${App.verdictBadge(r, { SAME: '같음', DIFF: '다름' })}</td>
                 <td class="r num">${r.sameArtifacts}/${r.artifacts}</td>
                 <td class="hide-sm mono" title="${esc(so.cobolSha256 || '')}">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
               : `<div class="empty sm"><p>현재 변환본으로 실행한 검증이 없습니다. 동등성 검증을 실행한 뒤 승인을 요청하세요.</p></div>`}</section>

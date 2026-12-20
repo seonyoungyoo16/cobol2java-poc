@@ -85,6 +85,7 @@
       if (!p) return `<div class="jm-mhead"><div class="jm-mtitle"><h2>전체 지도</h2><span class="hint">포털 화면·서버, 변환된 업무 프로그램, 데이터셋, c2j 런타임</span></div></div>`;
       const [cls, ic, label] = st(p);
       const diffs = runsOf(p).filter((r) => !r.same);
+      const intended = runsOf(p).filter((r) => r.intended);
       return `<div class="jm-mhead">
         <button class="btn sm jm-back" type="button" id="jmBack">${icon('left')}목록</button>
         <div class="jm-mtitle"><h2>${esc(p.name)} <span class="badge ${cls}">${icon(ic)}${label}</span></h2>
@@ -96,6 +97,8 @@
       </div>
       ${diffs.map((r) => `<div class="jm-diff" role="note">${icon('alert')}<div><b>입력 <span class="mono">${esc(r.dataset)}</span>에서 원본과 다름</b>${r.diff ? ` · ${esc(r.diff.file)} ${n(r.diff.record)}번째 줄부터
         <dl><dt>원본</dt><dd class="mono">${esc(r.diff.cobol)}</dd><dt>변환본</dt><dd class="mono">${esc(r.diff.java)}</dd></dl>` : ''}</div></div>`).join('')}
+      ${intended.map((r) => `<div class="jm-diff intended" role="note">${icon('equal')}<div><b>입력 <span class="mono">${esc(r.dataset)}</span>: 의도한 차이</b> · ${esc(r.intended.file)} ${n(r.intended.lines)}줄이 모두 규칙 <span class="mono">${esc(r.intended.rule)}</span> ${esc(r.intended.title)}으로 설명됩니다
+        <dl><dt>원본</dt><dd class="mono">${esc(r.intended.cobol)}</dd><dt>변환본</dt><dd class="mono">${esc(r.intended.java)}</dd></dl></div></div>`).join('')}
       ${p.via ? `<p class="jm-via">${esc(p.via)} 실행으로 함께 대조했습니다.</p>` : ''}`;
     };
 

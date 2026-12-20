@@ -2,6 +2,7 @@ package c2j.console;
 
 import c2j.harness.Compare;
 import c2j.harness.FieldDiff;
+import c2j.harness.IntendedDiff;
 import c2j.harness.RecordDiff;
 
 import c2j.conv.Catalog;
@@ -179,6 +180,7 @@ public final class Workspace {
             p.put("blockerType", e.blocker() == null ? null : e.blocker().name());
             List<Map<String, Object>> pr = runsByProgram.getOrDefault(en.getKey(), List.of());
             p.put("runs", pr.size());
+            p.put("intendedRuns", pr.stream().filter(r -> "INTENDED".equals(r.get("verdict"))).count());
             String status;
             if (!e.convertible()) {
                 status = "blocked";
@@ -186,7 +188,8 @@ public final class Workspace {
                 convertible++;
                 if (pr.isEmpty()) {
                     status = "unverified";
-                } else if (pr.stream().allMatch(r -> Boolean.TRUE.equals(r.get("allSame")))) {
+                } else if (pr.stream().allMatch(Workspace::passes)) {
+                    // 의도한 차이(문서화된 규칙으로 모든 차이가 설명됨)는 통과로 센다. 실행 목록에는 따로 보인다
                     status = "verified";
                     verified++;
                 } else {
@@ -650,6 +653,7 @@ public final class Workspace {
                         Path rep = d.resolve("report.json");
                         if (Files.isRegularFile(rep) && NAME.matcher(d.getFileName().toString()).matches()) {
                             Map<String, Object> s = summary(p.getFileName().toString(), d.getFileName().toString(), readReport(rep));
+                            optionsFallback(s, d);
                             s.put("subprograms", subprograms(d));
                             Map<String, Object> ev = evidence.check(d, projectRoot());
                             s.put("evidence", ev.get("state"));
@@ -695,6 +699,34 @@ public final class Workspace {
         return out;
     }
 
+    /**
+     * 실행 판정 SAME·INTENDED·DIFF (Compare.Verdict). 판정이 없는 예전 기록은 바이트 비교(allSame)로 SAME·DIFF.
+     * INTENDED 는 바이트가 다르지만(allSame=false) 다른 곳이 모두 문서화된 의도한 차이 규칙으로 설명된 실행이다.
+     */
+    static String verdictOf(Map<String, Object> rep) {
+        if (Boolean.TRUE.equals(rep.get("allSame"))) {
+            return "SAME";
+        }
+        return "INTENDED".equals(rep.get("verdict")) ? "INTENDED" : "DIFF";
+    }
+
+    /** 동등성 통과로 세는 실행: 모두 같음 또는 의도한 차이. */
+    static boolean passes(Map<String, Object> run) {
+        Object v = run.get("verdict");
+        return v == null ? Boolean.TRUE.equals(run.get("allSame")) : "SAME".equals(v) || "INTENDED".equals(v);
+    }
+
+    /** 판정 기록에 옵션이 없는 예전 실행은 verify.sh 가 남긴 options.txt 에서 읽는다. */
+    private static void optionsFallback(Map<String, Object> s, Path runDir) throws IOException {
+        Path f = runDir.resolve("options.txt");
+        if (!s.containsKey("options") && Files.isRegularFile(f)) {
+            String o = IntendedDiff.optionsOf(Files.readString(f, StandardCharsets.UTF_8));
+            if (!o.isEmpty()) {
+                s.put("options", o);
+            }
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> summary(String program, String dataset, Map<String, Object> rep) {
         Map<String, Object> s = new LinkedHashMap<>();
@@ -702,6 +734,10 @@ public final class Workspace {
         s.put("dataset", dataset);
         s.put("generatedAt", rep.get("generatedAt"));
         s.put("allSame", rep.get("allSame"));
+        s.put("verdict", verdictOf(rep));
+        if (rep.get("options") != null) {
+            s.put("options", rep.get("options"));
+        }
         List<Map<String, Object>> arts = (List<Map<String, Object>>) rep.get("artifacts");
         s.put("artifacts", arts.size());
         s.put("sameArtifacts", arts.stream().filter(a -> Boolean.TRUE.equals(a.get("same"))).count());
@@ -761,6 +797,7 @@ public final class Workspace {
         Path d = runDir(program, dataset);
         Map<String, Object> rep = readReport(d.resolve("report.json"));
         Map<String, Object> out = summary(program, dataset, rep);
+        optionsFallback(out, d);
         List<Map<String, Object>> rules = ruleSource.apply(program);
         RecordDiff.Allow allow = CompareRules.allow(rules);
         List<Map<String, Object>> arts = new ArrayList<>();
