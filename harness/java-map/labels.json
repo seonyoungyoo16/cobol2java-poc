@@ -90,6 +90,8 @@
     "runtime/src/c2j/rt/Abend.java": { "name": "비정상 종료", "description": "원본의 CEE3ABD 호출처럼 프로그램을 비정상 종료 코드로 끝냅니다." },
     "runtime/src/c2j/rt/CobolRuntimeException.java": { "name": "런타임 오류", "description": "변환본 실행 중 원본에서도 오류가 될 상황을 알립니다." },
     "runtime/src/c2j/rt/tools/CodePage.java": { "name": "EBCDIC 원장 변환", "description": "카피북 배치대로 EBCDIC 원장을 ASCII로, 결과를 EBCDIC로 바꿉니다. IBM037·IBM933 한글을 다룹니다." },
-    "runtime/src/c2j/rt/tools/Repro.java": { "name": "인덱스 파일 적재", "description": "IDCAMS REPRO처럼 텍스트 데이터를 인덱스 파일 데이터셋으로 적재합니다." }
+    "runtime/src/c2j/rt/tools/Repro.java": { "name": "인덱스 파일 적재", "description": "IDCAMS REPRO처럼 텍스트 데이터를 인덱스 파일 데이터셋으로 적재합니다." },
+    "runtime/src/c2j/rt/Trace.java": { "name": "실행 추적", "description": "검증용으로 변환본이 지나간 원본 문장을 기록해, 원본과 처음 갈라진 곳을 찾게 합니다." },
+    "runtime/src/c2j/rt/tools/ZosImport.java": { "name": "운영 결과 들여오기", "description": "z/OS에서 받은 실행 전후 스냅샷을 검증 폴더의 입력·기대 결과 형식으로 바꿉니다." }
   }
 }

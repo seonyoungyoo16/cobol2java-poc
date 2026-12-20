@@ -131,3 +131,41 @@ GnuCOBOL 결과를 IBM037 로 바꾼 스냅샷으로 끝까지 실행해 확인�
 측정하면서 고친 변환기 결함: `PICTURE IS 999V99` 의 `IS` 를 PIC 문자열로 읽던 토큰화 오류, 읽지 못한 RECORD KEY 표기(`RECORD IX-FS2-KEY`)에서
 변환기가 예외로 멈추던 문제(이제 진단으로 거부). 남은 관찰: `SIGN IS LEADING`(분리 아님)은 진단 없이 받아들인다 — NIST 로 확인할 후속 과제.
 
+### 두 번째 측정 (2026-12-19, 커밋 a20796b: `WRITE … ADVANCING` 지원)
+
+`WRITE … BEFORE/AFTER ADVANCING` 을 GnuCOBOL 3.1.2 와 같은 바이트로 변환한다 (`docs/spec/write-advancing.md`).
+LINAGE·END-OF-PAGE·C02~C12·CSP 니모닉은 운영(z/OS)과 뜻이 달라 진단으로 거부한다.
+
+| 구분 | 첫 측정 | 두 번째 |
+|---|---|---|
+| 대상 | 458 | 458 |
+| 원본 제외 | 43 | 44 |
+| 같음 | 6 (6/415) | **61 (61/414, 14.7%)** |
+| 결과 다름 | 0 | 20 |
+| Java 컴파일 실패 | 0 | 4 |
+| 변환 거부 | 409 | 329 |
+
+- 첫 측정에서 같음이던 6개는 모두 그대로 같음이다. 원본 제외 +1 은 SM204A: 실행 단위의 SM203A 를 GnuCOBOL 도 컴파일하지 못하는
+  프로그램인데(`invalid system-name 'XXXXX051'`), 전에는 변환 거부가 먼저 집계됐다.
+- 거부 사유(첫 진단): DECLARATIVES 76, 정렬 파일(SD) 33, 지원하지 않는 SET 형식 25, ORGANIZATION RELATIVE 16, DELETE 10,
+  EBCDIC 이 아닌 PROGRAM COLLATING SEQUENCE 9 순. LINAGE 는 4.
+- **결과 다름 20건은 ADVANCING 이 아니라, ADVANCING 거부에 가려져 있던 기존 변환 결함이다.** 인쇄 결과의 차이는 모두 내용 줄
+  (계산 값·상태 코드·판정)이고 줄 바꿈·쪽 바꿈 배치가 다른 곳은 없다. 원인별로:
+
+| 원인 | 정상 종료 여부 | 프로그램 |
+|---|---|---|
+| 77 레벨 `REDEFINES` 가 저장소를 나눠 쓰지 않음 (`Parser` 가 01 레벨만 REDEFINES 로 연결) | 정상 종료, **조용한 오변환** | NC101A, NC171A |
+| PICTURE 의 스케일 기호 `P`(`PP99`, `9(3)P(4)`, `SP(8)9`)를 자릿수에서 버림 | 정상 종료, **조용한 오변환** | NC111A, NC171A, NC250A |
+| `SELECT OPTIONAL` 을 기록하지 않음: 없는 파일 OPEN I-O 가 05 가 아니라 35 | 정상 종료, **조용한 오변환** | IX217A |
+| FD 의 레코드 길이가 여럿(01 여러 개, `RECORD CONTAINS m TO n`)이면 GnuCOBOL 은 가변 길이 형식으로 쓰는데 Java 는 고정 길이로 씀 | 정상 종료, **조용한 오변환** | SQ107A, SQ218A, SQ219A, IX105A |
+| 순차 파일 OPEN I-O 를 늘 37 로 돌려줌: 없는 파일이면 GnuCOBOL 은 35 | 정상 종료, **조용한 오변환** | SQ130A |
+| `CLOSE … WITH LOCK` 을 보통 CLOSE 로 처리: 다시 OPEN 하면 38 이어야 함 | 정상 종료, **조용한 오변환** | SQ211A |
+| `CLOSE … REEL` 을 파일 닫기로 처리 → 이어진 WRITE 가 상태 48 로 중단 | Java 비정상 종료 (rc 1) | SQ109M, SQ110M |
+| 순차 파일 OPEN I-O·REWRITE 미지원 → 상태 37 로 중단 | Java 비정상 종료 | SQ115A, SQ116A |
+| 가변 길이(RECORD VARYING) 순차 파일 READ 미지원 | Java 비정상 종료 | SQ220A, SQ221A, SQ224A |
+| 한 소스에 이어 붙은 둘째 프로그램(`END PROGRAM` 뒤)을 변환하지 않아 CALL 실패 | Java 비정상 종료 | IC222A, IC237A |
+
+- Java 컴파일 실패 4건: 모듈 IF 의 패키지 이름 `nist.if` 가 Java 예약어(IF107A, IF112A, `c2j.conv.Nist` 의 이름 규칙 문제),
+  다른 SECTION 에 있는 같은 이름의 문단을 같은 메서드 이름으로 생성(SQ114A, SQ124A).
+- 조용한 오변환 6종(11개 프로그램)은 바로 고칠 후속 과제다. 고치기 전까지는 해당 구문을 진단으로 거부하는 것이 안전하다.
+
