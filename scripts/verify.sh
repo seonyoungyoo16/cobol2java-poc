@@ -10,6 +10,7 @@
 #   SUBS 환경변수: 같이 컴파일·변환할 서브프로그램(APP/cbl, 공백 구분). 그 프로그램의 파일도 준비·비교한다. 예) SUBS=AUTHSVC
 #   SUBSRC 환경변수: 서브프로그램 원본이 APP/cbl 밖에 있을 때 그 폴더(<이름>.cbl 또는 .cob, 카피북도 같은 폴더). 예) SUBSRC=vendor/taxe-fonciere/src
 #   OPTIONS 환경변수: 컴파일 옵션 프로필 (docs/spec/compile-options.md)
+#   TARGET_JDK 환경변수: 변환본(과 런타임 도구)만 이 JDK 로 컴파일·실행한다. 변환기·비교는 PATH 의 java. 예) TARGET_JDK=/opt/jdk8
 #   CALL 'CEE3ABD'(LE ABEND)는 원본 쪽에 harness/cobol/CEE3ABD.cbl 스텁을 써서 "반환 코드 16"으로 맞춘다 (Java 런타임과 같은 규칙).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,6 +22,10 @@ PARM="${PARM:-2022071800}"
 MISSING="${MISSING:-}"
 FIXED_TIME="${FIXED_TIME:-2026-12-05 09:30:15}"
 IMAGE="c2j-gnucobol:3"
+TARGET_JDK="${TARGET_JDK:-}"
+TJAVA=java
+TJAVAC=javac
+if [ -n "$TARGET_JDK" ]; then TJAVA="$TARGET_JDK/bin/java"; TJAVAC="$TARGET_JDK/bin/javac"; "$TJAVA" -version 2>&1 | head -1; fi
 # OPTIONS: 컴파일 옵션 프로필 (docs/spec/compile-options.md). 변환은 --options 로, 원본은 같은 뜻의 GnuCOBOL 플래그로 컴파일한다.
 OPTIONS="${OPTIONS:-}"
 CONV_OPTS=()
@@ -106,7 +111,7 @@ while IFS=$'\t' read -r fname assign org access reclen key alts modes using; do
       if [[ "$modes" == *INPUT* || "$modes" == *I-O* ]]; then
         alt_args=()
         [ "$alts" != "-" ] && IFS=',' read -ra alt_args <<< "$alts"
-        java -cp build/runtime c2j.rt.tools.Repro "$txt" "$W/java/$assign.ksds" "$reclen" "${key%%:*}" "${key##*:}" "${alt_args[@]}" < /dev/null
+        "$TJAVA" -cp build/runtime c2j.rt.tools.Repro "$txt" "$W/java/$assign.ksds" "$reclen" "${key%%:*}" "${key##*:}" "${alt_args[@]}" < /dev/null
       fi
       if [[ "$modes" == *I-O* || "$modes" == *OUTPUT* ]]; then
         COMPARE+=("$assign.dat:$reclen"); UNLOAD_COPY+=("$assign")
@@ -217,7 +222,8 @@ done
 for s in $STUBS; do
   java -cp build/converter c2j.conv.Main convert --src "harness/cobol/$s.cbl" --copy "$CD/cpy" --out "$W/java/src" --package carddemo.batch "${CONV_OPTS[@]}"
 done
-javac -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
+mkdir -p "$W/java/classes"   # JDK 8 javac 는 -d 폴더를 만들지 않는다
+"$TJAVAC" -encoding UTF-8 -cp build/runtime -d "$W/java/classes" "$W"/java/src/carddemo/batch/*.java
 
 # 처음 갈라진 곳을 찾을 추적 실행용으로 실행 전 인덱스 파일 상태를 남겨 둔다
 rm -rf "$W/jtrace"; mkdir -p "$W/jtrace"
@@ -233,7 +239,7 @@ ARGS=()
   cd "$W/java"
   for m in $MISSING; do rm -f "$m.ksds"; done
   set +e
-  env "${JAVA_ENV[@]}" C2J_FIXED_TIME="$FIXED_TIME" java -Duser.timezone=UTC -cp "$CP" "carddemo.batch.$CLS" "${ARGS[@]}" > SYSOUT.txt 2> stderr.txt
+  env "${JAVA_ENV[@]}" C2J_FIXED_TIME="$FIXED_TIME" "$TJAVA" -Duser.timezone=UTC -cp "$CP" "carddemo.batch.$CLS" "${ARGS[@]}" > SYSOUT.txt 2> stderr.txt
   echo $? > rc.txt
   set -e
   for a in "${UNLOAD_COPY[@]}"; do cp "$a.ksds" "$a.dat"; done
@@ -250,11 +256,11 @@ if [ "$CMP" -ne 0 ] && [ -s "$W/cov/trace.txt" ] && [ -s "$W/cov/map.tsv" ]; the
   (
     set +e
     java -cp build/converter c2j.conv.Main convert --src "$CD/cbl/$PROG.cbl" "${COPYS[@]}" --out "$W/jtrace/src" --package carddemo.batch --trace "${CONV_OPTS[@]}" > /dev/null \
-      && javac -encoding UTF-8 -cp "build/runtime$PATHSEP$W/java/classes" -d "$W/jtrace/classes" "$W"/jtrace/src/carddemo/batch/*.java \
+      && mkdir -p "$W/jtrace/classes" && "$TJAVAC" -encoding UTF-8 -cp "build/runtime$PATHSEP$W/java/classes" -d "$W/jtrace/classes" "$W"/jtrace/src/carddemo/batch/*.java \
       && (
         cd "$W/jtrace"
         for m in $MISSING; do rm -f "$m.ksds"; done
-        env "${JAVA_ENV[@]}" C2J_TRACE=trace.txt C2J_FIXED_TIME="$FIXED_TIME" java -Duser.timezone=UTC \
+        env "${JAVA_ENV[@]}" C2J_TRACE=trace.txt C2J_FIXED_TIME="$FIXED_TIME" "$TJAVA" -Duser.timezone=UTC \
           -cp "$(cygpath -w "$ROOT/$W/jtrace/classes" 2>/dev/null || echo "$ROOT/$W/jtrace/classes")$PATHSEP$CP" "carddemo.batch.$CLS" "${ARGS[@]}" > /dev/null 2>&1
         true
       ) \
