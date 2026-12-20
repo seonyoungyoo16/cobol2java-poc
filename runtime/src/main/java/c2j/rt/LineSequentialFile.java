@@ -32,8 +32,13 @@ public final class LineSequentialFile extends SequentialFile {
     }
 
     @Override
-    protected void writeRecord(OutputStream os, byte[] rec, int opt) throws IOException {
-        int end = recordLength;
+    protected boolean supportsIo() {
+        return false;
+    }
+
+    @Override
+    protected void writeRecord(OutputStream os, byte[] rec, int size, int opt) throws IOException {
+        int end = size; // WRITE 에 쓴 01 의 길이만큼 (GnuCOBOL 3.1.2 실측)
         while (end > 0 && rec[end - 1] == ' ') {
             end--;
         }

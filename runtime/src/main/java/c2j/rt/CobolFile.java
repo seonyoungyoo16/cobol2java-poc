@@ -12,6 +12,10 @@ public abstract class CobolFile {
     protected Field statusField;
     protected Mode mode;
     protected String status = "00";
+    /** SELECT OPTIONAL: 없는 파일을 열면 35 가 아니라 05 (INPUT 은 빈 파일처럼 읽고, I-O·EXTEND 는 파일을 만든다). */
+    protected boolean optional;
+    /** CLOSE … WITH LOCK 으로 닫힘: 이 실행 단위에서 다시 OPEN 하면 38. */
+    protected boolean locked;
 
     protected CobolFile(String name, String assign, Area record, Field statusField) {
         this.name = name;
@@ -66,6 +70,46 @@ public abstract class CobolFile {
     public abstract void open(Mode mode);
 
     public abstract void close();
+
+    /** SELECT OPTIONAL 파일로 표시한다 (생성 코드: CobolFile.optional(new SequentialFile(...))). */
+    public static <T extends CobolFile> T optional(T f) {
+        f.optional = true;
+        return f;
+    }
+
+    /**
+     * CLOSE … WITH LOCK (GnuCOBOL 3.1.2 실측): 닫는 것은 보통 CLOSE 와 같고, 그 뒤 OPEN 은 모드와 상관없이 38 이다.
+     * 잠긴 파일을 다시 CLOSE 하면 00 이고 잠금이 풀린다.
+     */
+    public void closeWithLock() {
+        close();
+        if (ok()) {
+            locked = true;
+        }
+    }
+
+    /** OPEN 을 할 수 없으면 상태를 쓰고 true: 이미 열림 41, WITH LOCK 으로 닫힘 38. */
+    protected boolean openRefused() {
+        if (isOpen()) {
+            setStatus("41");
+            return true;
+        }
+        if (locked) {
+            setStatus("38");
+            return true;
+        }
+        return false;
+    }
+
+    /** 열리지 않은 파일의 CLOSE: 42. WITH LOCK 으로 닫힌 파일이면 00 이고 잠금을 푼다 (GnuCOBOL 3.1.2 실측). */
+    protected void closeNotOpen() {
+        if (locked) {
+            locked = false;
+            setStatus("00");
+        } else {
+            setStatus("42");
+        }
+    }
 
     /** 순차 READ (NEXT). */
     public abstract void read();

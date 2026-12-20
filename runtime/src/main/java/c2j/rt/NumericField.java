@@ -102,7 +102,10 @@ public abstract class NumericField extends Field {
         if (signed) {
             sb.append(v.signum() < 0 ? '-' : '+');
         }
-        if (scale > 0) {
+        if (scale > n) {
+            // 앞쪽 스케일 기호 P (PIC PP99 = .00dd): GnuCOBOL 은 P 자리를 0 으로 채워 보인다 (.0012)
+            sb.append('.').append("0".repeat(scale - n)).append(d);
+        } else if (scale > 0) {
             sb.append(d, 0, n - scale).append('.').append(d.substring(n - scale));
         } else {
             sb.append(d);
