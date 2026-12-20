@@ -117,10 +117,12 @@
           <select class="select" id="pick" aria-label="프로그램 선택">${ov.programs.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(x.id)} · ${App.statusInfo(x.status)[2]}</option>`).join('')}</select>
           <a class="icon-btn" ${next ? `href="#/programs/${esc(next.id)}"` : 'aria-disabled="true" style="opacity:.35;pointer-events:none"'} aria-label="다음 프로그램">${icon('right')}</a>
           ${hasJava ? `<button class="btn" type="button" id="dl">${icon('download')}Java 내려받기</button>` : ''}
+          <!-- [변환만] 변환 외 화면으로 가는 버튼 숨김
           <a class="btn" href="#/graph?focus=${encodeURIComponent('pgm:' + p.id)}">${icon('link')}의존성 지도</a>
           ${info.runs ? `<a class="btn" href="#/runs?program=${esc(p.id)}">${icon('shield')}검증 결과</a>` : ''}
           ${hasJava ? `<a class="btn" href="#/approvals/${esc(p.id)}">${icon('stamp')}승인 상태</a>` : ''}
-          <button class="btn" type="button" id="aiBtn" aria-pressed="false" aria-controls="aiPane">${icon('review')}AI 검토</button>
+          -->
+          <button class="btn" type="button" id="aiBtn" aria-pressed="false" aria-controls="aiPane" hidden>${icon('review')}AI 검토</button>
         </div>
       </div>
       <div class="pane-tabs tabs" role="tablist" aria-label="보기 전환">

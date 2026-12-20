@@ -76,6 +76,7 @@ const step = async (name, fn) => {
     assert.deepEqual(await query(), {});
   });
 
+  /* [변환만] 승인 상태 필터는 화면에서 숨겼다. 콘솔 승인 화면을 되살리면 이 단계도 되살린다.
   await step('승인 상태: 요청 전 9개, 필터 해제 버튼(×)', async () => {
     await page.locator('#progFilters [data-filter="approval"]').click();
     const labels = await page.locator('.fpop-name').allInnerTexts();
@@ -85,6 +86,10 @@ const step = async (name, fn) => {
     assert.equal(await rows(), 9);
     await page.locator('#progFilters [data-unfilter="approval"]').click();
     assert.equal(await rows(), 12);
+  });
+  */
+  await step('승인 상태 필터는 보이지 않음', async () => {
+    assert.equal(await page.locator('#progFilters [data-filter="approval"]').count(), 0);
   });
 
   await step('키보드: Esc로 닫으면 원래 버튼으로 포커스', async () => {
