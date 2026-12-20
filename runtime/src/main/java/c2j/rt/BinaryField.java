@@ -78,12 +78,16 @@ public final class BinaryField extends NumericField {
         if (!truncBin()) {
             return digits;
         }
-        return switch (len) {
-            case 1 -> 3;
-            case 2 -> 5;
-            case 4 -> 10;
-            default -> 20;
-        };
+        switch (len) {
+            case 1:
+                return 3;
+            case 2:
+                return 5;
+            case 4:
+                return 10;
+            default:
+                return 20;
+        }
     }
 
     public static int byteSize(int digits) {

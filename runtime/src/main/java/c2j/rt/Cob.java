@@ -19,8 +19,16 @@ public final class Cob {
     }
 
     /** SYSOUT. 바이트를 그대로 내보내기 위해 ISO-8859-1. */
-    public static PrintStream out = new PrintStream(
-            new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, StandardCharsets.ISO_8859_1);
+    public static PrintStream out = sysout();
+
+    private static PrintStream sysout() {
+        try {
+            return new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false,
+                    StandardCharsets.ISO_8859_1.name());
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e); // ISO-8859-1 은 모든 JVM 이 지원한다
+        }
+    }
 
     /** 나눗셈 중간 결과 정밀도. GnuCOBOL의 십진 연산처럼 결과 저장 전 절사에 충분한 자릿수. */
     private static final int DIV_SCALE = 38;
@@ -38,29 +46,34 @@ public final class Cob {
     }
 
     private static void moveOne(Field src, Field dst) {
-        if (dst instanceof EditedField ed && src instanceof NumericField ns && !src.isGroup()) {
-            ed.edit(ns.get(), ns.negativeForMove()); // RT-37 편집
+        if (dst instanceof EditedField && src instanceof NumericField && !src.isGroup()) {
+            NumericField ns = (NumericField) src;
+            ((EditedField) dst).edit(ns.get(), ns.negativeForMove()); // RT-37 편집
             return;
         }
+        ZonedField zs = src instanceof ZonedField ? (ZonedField) src : null;
+        ZonedField zd = dst instanceof ZonedField ? (ZonedField) dst : null;
         if (src.isGroup() || dst.isGroup()) {
             dst.setRawBytes(src.rawBytes());
-        } else if (src instanceof ZonedField zs && dst instanceof ZonedField zd && zs.digits == zd.digits && zs.scale == zd.scale
+        } else if (zs != null && zd != null && zs.digits == zd.digits && zs.scale == zd.scale
                 && zs.signed == zd.signed) {
             // RT-42: 자릿수·소수 자릿수·부호가 같은 DISPLAY 숫자끼리는 GnuCOBOL 이 바이트를 그대로 복사한다
             // (부호 없는 형태로 저장된 부호 필드도 그대로, 원본도 정규화하지 않음: harness/probes/batch/MOVESAME)
             dst.setRawBytes(src.rawBytes());
-        } else if (dst instanceof NumericField nd) {
-            if (src instanceof ZonedField zs && dst instanceof ZonedField zd && invalidInteger(zs) && zd.scale == 0) {
+        } else if (dst instanceof NumericField) {
+            NumericField nd = (NumericField) dst;
+            if (zs != null && zd != null && invalidInteger(zs) && zd.scale == 0) {
                 zd.moveInvalidFrom(zs);
-            } else if (src instanceof NumericField ns) {
+            } else if (src instanceof NumericField) {
+                NumericField ns = (NumericField) src;
                 nd.setByMove(ns.get(), ns.negativeForMove()); // RT-33: 음수 0 부호 유지
             } else {
                 nd.set(alphaAsInteger(src.raw()));
             }
-        } else if (src instanceof ZonedField zs && invalidInteger(zs)) {
+        } else if (zs != null && invalidInteger(zs)) {
             dst.setRaw(zs.raw()); // GnuCOBOL: 숫자가 아닌 바이트도 그대로 옮긴다
-        } else if (src instanceof NumericField ns) {
-            dst.setRaw(ns.unsignedDigits());
+        } else if (src instanceof NumericField) {
+            dst.setRaw(((NumericField) src).unsignedDigits());
         } else {
             dst.setRaw(src.raw());
         }
@@ -73,8 +86,8 @@ public final class Cob {
 
     public static void move(String literal, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof NumericField nd && !dst.isGroup()) {
-                nd.set(alphaAsInteger(literal));
+            if (dst instanceof NumericField && !dst.isGroup()) {
+                ((NumericField) dst).set(alphaAsInteger(literal));
             } else {
                 dst.setRaw(literal);
             }
@@ -83,10 +96,10 @@ public final class Cob {
 
     public static void move(BigDecimal literal, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof EditedField ed) {
-                ed.edit(literal, literal.signum() < 0);
-            } else if (dst instanceof NumericField nd) {
-                nd.setByMove(literal, literal.signum() < 0); // RT-33: MOVE -0.004 → -0.00
+            if (dst instanceof EditedField) {
+                ((EditedField) dst).edit(literal, literal.signum() < 0);
+            } else if (dst instanceof NumericField) {
+                ((NumericField) dst).setByMove(literal, literal.signum() < 0); // RT-33: MOVE -0.004 → -0.00
             } else {
                 dst.setRaw(literal.abs().toPlainString().replace(".", ""));
             }
@@ -95,10 +108,10 @@ public final class Cob {
 
     public static void move(Figurative f, Field... targets) {
         for (Field dst : targets) {
-            if (f == Figurative.ZERO && dst instanceof NumericField nd) {
-                nd.set(BigDecimal.ZERO);
-            } else if (f == Figurative.ZERO && dst instanceof EditedField ed) {
-                ed.edit(BigDecimal.ZERO, false);
+            if (f == Figurative.ZERO && dst instanceof NumericField) {
+                ((NumericField) dst).set(BigDecimal.ZERO);
+            } else if (f == Figurative.ZERO && dst instanceof EditedField) {
+                ((EditedField) dst).edit(BigDecimal.ZERO, false);
             } else {
                 dst.fill(f.fill);
             }
@@ -108,7 +121,8 @@ public final class Cob {
     /** MOVE ALL '문자열' (RT-34): 받는 항목 길이만큼 반복. 숫자 항목은 자릿수만큼 반복한 문자열을 정수로 옮긴다. */
     public static void move(AllLiteral a, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof NumericField nd && !dst.isGroup()) {
+            if (dst instanceof NumericField && !dst.isGroup()) {
+                NumericField nd = (NumericField) dst;
                 nd.set(alphaAsInteger(a.repeatTo(nd.digits)));
             } else {
                 dst.setRawBytes(a.repeatTo(dst.length()).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
@@ -154,8 +168,8 @@ public final class Cob {
 
     /** 산술식에서 항목 값. */
     public static BigDecimal v(Field f) {
-        if (f instanceof NumericField nf) {
-            return nf.get();
+        if (f instanceof NumericField) {
+            return ((NumericField) f).get();
         }
         return alphaAsInteger(f.raw());
     }
@@ -267,11 +281,11 @@ public final class Cob {
     }
 
     private static String text(Object x) {
-        if (x instanceof Field f) {
-            return f.raw();
+        if (x instanceof Field) {
+            return ((Field) x).raw();
         }
-        if (x instanceof BigDecimal bd) {
-            return bd.toPlainString();
+        if (x instanceof BigDecimal) {
+            return ((BigDecimal) x).toPlainString();
         }
         return x.toString();
     }
@@ -324,49 +338,51 @@ public final class Cob {
     }
 
     private static boolean isNumericOperand(Object x, Object other) {
-        if (x instanceof Field f) {
+        if (x instanceof Field) {
+            Field f = (Field) x;
             return f.isNumericCategory() && !f.isGroup();
         }
         if (x instanceof BigDecimal) {
             return true;
         }
         if (x == Figurative.ZERO) {
-            return !(other instanceof Field f) || f.isNumericCategory();
+            return !(other instanceof Field) || ((Field) other).isNumericCategory();
         }
         return false;
     }
 
     private static BigDecimal numValue(Object x) {
-        if (x instanceof NumericField nf) {
-            return nf.get();
+        if (x instanceof NumericField) {
+            return ((NumericField) x).get();
         }
-        if (x instanceof BigDecimal bd) {
-            return bd;
+        if (x instanceof BigDecimal) {
+            return (BigDecimal) x;
         }
         return BigDecimal.ZERO;
     }
 
     private static String alphaValue(Object x, Object other) {
-        if (x instanceof ZonedField zf && zf.signed && !CobOptions.current().zwb) {
-            return zf.raw(); // NOZWB: 부호 있는 존드 숫자를 영숫자와 비교할 때 부호(오버펀치)를 떼지 않는다
+        if (x instanceof ZonedField && ((ZonedField) x).signed && !CobOptions.current().zwb) {
+            return ((ZonedField) x).raw(); // NOZWB: 부호 있는 존드 숫자를 영숫자와 비교할 때 부호(오버펀치)를 떼지 않는다
         }
-        if (x instanceof NumericField nf && !nf.isGroup()) {
-            return nf.unsignedDigits();
+        if (x instanceof NumericField && !((NumericField) x).isGroup()) {
+            return ((NumericField) x).unsignedDigits();
         }
-        if (x instanceof Field f) {
-            return f.raw();
+        if (x instanceof Field) {
+            return ((Field) x).raw();
         }
-        if (x instanceof BigDecimal bd) {
-            return bd.abs().toPlainString();
+        if (x instanceof BigDecimal) {
+            return ((BigDecimal) x).abs().toPlainString();
         }
-        if (x instanceof Figurative fg) {
-            int n = other instanceof Field f ? f.length() : other.toString().length();
-            return String.valueOf((char) (fg.fill & 0xFF)).repeat(Math.max(1, n));
+        if (x instanceof Figurative) {
+            int n = other instanceof Field ? ((Field) other).length() : other.toString().length();
+            return Text.repeat((char) (((Figurative) x).fill & 0xFF), Math.max(1, n));
         }
-        if (x instanceof AllLiteral al) {
+        if (x instanceof AllLiteral) {
+            AllLiteral al = (AllLiteral) x;
             // ALL 리터럴은 상대 항목 길이만큼 반복하고 넘치면 자른다 (GnuCOBOL 3.1.2 실측: ALL "12" = X(1) "1" 은 참, NIST NC250A)
-            if (other instanceof Field f) {
-                return al.repeatTo(f.length());
+            if (other instanceof Field) {
+                return al.repeatTo(((Field) other).length());
             }
             return al.repeatTo(Math.max(al.text().length(), other.toString().length()));
         }
@@ -374,8 +390,8 @@ public final class Cob {
     }
 
     public static boolean isNumeric(Field f) {
-        if (f instanceof NumericField nf) {
-            return nf.isValidNumeric();
+        if (f instanceof NumericField) {
+            return ((NumericField) f).isValidNumeric();
         }
         String s = f.raw();
         if (s.isEmpty()) {
@@ -403,12 +419,12 @@ public final class Cob {
     public static void display(Object... items) {
         StringBuilder sb = new StringBuilder();
         for (Object o : items) {
-            if (o instanceof Field f) {
-                sb.append(f.displayText());
-            } else if (o instanceof BigDecimal bd) {
-                sb.append(bd.toPlainString());
-            } else if (o instanceof Figurative fg) {
-                sb.append((char) (fg.fill & 0xFF));
+            if (o instanceof Field) {
+                sb.append(((Field) o).displayText());
+            } else if (o instanceof BigDecimal) {
+                sb.append(((BigDecimal) o).toPlainString());
+            } else if (o instanceof Figurative) {
+                sb.append((char) (((Figurative) o).fill & 0xFF));
             } else {
                 sb.append(o);
             }
@@ -420,7 +436,41 @@ public final class Cob {
     // ---------------------------------------------------------------- STRING
 
     /** STRING 원본 하나. delimiter가 null이면 DELIMITED BY SIZE. */
-    public record StrPart(Object source, Object delimiter) {
+    public static final class StrPart {
+        private final Object source;
+        private final Object delimiter;
+
+        public StrPart(Object source, Object delimiter) {
+            this.source = source;
+            this.delimiter = delimiter;
+        }
+
+        public Object source() {
+            return source;
+        }
+
+        public Object delimiter() {
+            return delimiter;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof StrPart)) {
+                return false;
+            }
+            StrPart p = (StrPart) o;
+            return java.util.Objects.equals(source, p.source) && java.util.Objects.equals(delimiter, p.delimiter);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(source, delimiter);
+        }
+
+        @Override
+        public String toString() {
+            return "StrPart[source=" + source + ", delimiter=" + delimiter + "]";
+        }
     }
 
     public static StrPart part(Object source, Object delimiter) {
@@ -432,10 +482,13 @@ public final class Cob {
         int pos = 0;
         byte[] buf = into.area().bytes;
         for (StrPart p : parts) {
-            String s = p.source() instanceof Field f ? f.raw() : p.source() instanceof BigDecimal bd ? bd.toPlainString() : p.source().toString();
-            if (p.delimiter() != null) {
-                String d = p.delimiter() instanceof Field f ? f.raw()
-                        : p.delimiter() instanceof Figurative fg ? String.valueOf((char) (fg.fill & 0xFF)) : p.delimiter().toString();
+            Object src = p.source();
+            String s = src instanceof Field ? ((Field) src).raw()
+                    : src instanceof BigDecimal ? ((BigDecimal) src).toPlainString() : src.toString();
+            Object del = p.delimiter();
+            if (del != null) {
+                String d = del instanceof Field ? ((Field) del).raw()
+                        : del instanceof Figurative ? String.valueOf((char) (((Figurative) del).fill & 0xFF)) : del.toString();
                 int i = s.indexOf(d);
                 if (i >= 0) {
                     s = s.substring(0, i);
@@ -463,7 +516,7 @@ public final class Cob {
         String fixed = System.getProperty("c2j.fixedTime", System.getenv("C2J_FIXED_TIME"));
         ZoneId zone = ZoneId.systemDefault();
         ZonedDateTime now;
-        if (fixed != null && !fixed.isBlank()) {
+        if (fixed != null && !Text.isBlank(fixed)) {
             now = LocalDateTime.parse(fixed.trim().replace(' ', 'T')).atZone(zone);
         } else {
             now = ZonedDateTime.now(zone);
@@ -563,7 +616,7 @@ public final class Cob {
     static CobolProgram subprogram(String program, Class<?> caller) {
         CobolProgram p = findSubprogram(program, caller);
         if (p == null) {
-            throw new CobolRuntimeException("CALL '" + program + "' is not available (" + caller.getPackageName() + "." + className(program) + ")");
+            throw new CobolRuntimeException("CALL '" + program + "' is not available (" + packageOf(caller) + "." + className(program) + ")");
         }
         return p;
     }
@@ -574,7 +627,7 @@ public final class Cob {
         if (p != null) {
             return p;
         }
-        String cls = caller.getPackageName() + "." + className(program);
+        String cls = packageOf(caller) + "." + className(program);
         try {
             p = (CobolProgram) Class.forName(cls, true, caller.getClassLoader()).getDeclaredConstructor().newInstance();
         } catch (ClassNotFoundException e) {
@@ -587,11 +640,18 @@ public final class Cob {
     }
 
     /** 변환기 JavaGenerator.upperCamel 과 같은 규칙. */
+    /** 클래스의 패키지 이름. Class.getPackageName(Java 9)과 같다. */
+    static String packageOf(Class<?> c) {
+        String n = c.getName();
+        int i = n.lastIndexOf('.');
+        return i < 0 ? "" : n.substring(0, i);
+    }
+
     static String className(String program) {
         StringBuilder sb = new StringBuilder();
         for (String part : program.toLowerCase(java.util.Locale.ROOT).split("[-_]+")) {
             if (!part.isEmpty()) {
-                sb.append(sb.isEmpty() ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
+                sb.append(sb.length() == 0 ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
             }
         }
         String s = sb.toString();
@@ -604,7 +664,7 @@ public final class Cob {
     /** LE 서비스 호출. CEE3ABD(비정상 종료)만 지원한다. 변환 프로그램 사이의 CALL 은 CobolProgram.callProgram. */
     public static void call(String program, Field... args) {
         if (program.equals("CEE3ABD")) {
-            int code = args.length > 0 && args[0] instanceof NumericField nf ? nf.get().intValue() : 0;
+            int code = args.length > 0 && args[0] instanceof NumericField ? ((NumericField) args[0]).get().intValue() : 0;
             throw new Abend(code);
         }
         throw new CobolRuntimeException("CALL '" + program + "' is not available");

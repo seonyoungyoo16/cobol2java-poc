@@ -10,9 +10,11 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
+
+import c2j.rt.Text;
 
 /**
  * 메인프레임 고정 길이 레코드 파일의 EBCDIC ↔ ASCII 변환 (RT-46). 카피북에서 뽑은 레이아웃(c2j.conv.Main layout)을 따라
@@ -38,11 +40,97 @@ import java.util.List;
  */
 public final class CodePage {
     /** 레이아웃 한 줄. */
-    public record Field(String name, int offset, int length, char kind, boolean signed) {
+    public static final class Field {
+        private final String name;
+        private final int offset;
+        private final int length;
+        private final char kind;
+        private final boolean signed;
+
+        public Field(String name, int offset, int length, char kind, boolean signed) {
+            this.name = name;
+            this.offset = offset;
+            this.length = length;
+            this.kind = kind;
+            this.signed = signed;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public int offset() {
+            return offset;
+        }
+
+        public int length() {
+            return length;
+        }
+
+        public char kind() {
+            return kind;
+        }
+
+        public boolean signed() {
+            return signed;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Field)) {
+                return false;
+            }
+            Field o = (Field) other;
+            return java.util.Objects.equals(name, o.name) && offset == o.offset && length == o.length && kind == o.kind && signed == o.signed;
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(name, offset, length, kind, signed);
+        }
+
+        @Override
+        public String toString() {
+            return "Field[name=" + name + ", offset=" + offset + ", length=" + length + ", kind=" + kind + ", signed=" + signed + "]";
+        }
     }
 
     /** 변환 결과: 레코드 수와 규칙에 맞지 않은 위치. */
-    public record Result(int records, List<String> issues) {
+    public static final class Result {
+        private final int records;
+        private final List<String> issues;
+
+        public Result(int records, List<String> issues) {
+            this.records = records;
+            this.issues = issues;
+        }
+
+        public int records() {
+            return records;
+        }
+
+        public List<String> issues() {
+            return issues;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Result)) {
+                return false;
+            }
+            Result o = (Result) other;
+            return records == o.records && java.util.Objects.equals(issues, o.issues);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(records, issues);
+        }
+
+        @Override
+        public String toString() {
+            return "Result[records=" + records + ", issues=" + issues + "]";
+        }
     }
 
     private static final String POS = "{ABCDEFGHI";
@@ -56,13 +144,13 @@ public final class CodePage {
             System.err.println("usage: CodePage to-ascii|to-ebcdic <layout.tsv> <in> <out> [charset, default IBM037]");
             System.exit(1);
         }
-        List<Field> layout = readLayout(Path.of(args[1]));
+        List<Field> layout = readLayout(Paths.get(args[1]));
         Charset cs = Charset.forName(args.length > 4 ? args[4] : "IBM037");
         Charset host = args.length > 5 ? Charset.forName(args[5]) : defaultHost(cs);
-        byte[] in = Files.readAllBytes(Path.of(args[2]));
+        byte[] in = Files.readAllBytes(Paths.get(args[2]));
         byte[] out = new byte[in.length];
         Result r = convert(args[0].equals("to-ascii"), layout, cs, host, in, out);
-        Files.write(Path.of(args[3]), out);
+        Files.write(Paths.get(args[3]), out);
         System.out.println(args[0] + " " + cs.name() + " <-> " + host.name() + ": " + r.records() + " records, "
                 + layout.size() + " fields, "
                 + r.issues().size() + " issues");
@@ -73,7 +161,7 @@ public final class CodePage {
     public static List<Field> readLayout(Path p) throws IOException {
         List<Field> list = new ArrayList<>();
         for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
-            if (line.isBlank() || line.startsWith("#")) {
+            if (Text.isBlank(line) || line.startsWith("#")) {
                 continue;
             }
             String[] c = line.split("\t");
@@ -121,18 +209,23 @@ public final class CodePage {
             for (Field f : layout) {
                 int at = r * len + f.offset();
                 switch (f.kind()) {
-                    case 'X' -> {
+                    case 'X':
                         if (mixed) {
                             mixedText(toAscii, cs, host, in, out, at, r, f, issues);
                         } else {
                             text(toAscii, dec, enc, in, out, at, f.length(), r, f, issues);
                         }
-                    }
-                    case 'Z' -> zoned(toAscii, in, out, at, f, r, issues, dec, enc);
-                    case 'P' -> packed(in, at, f, r, issues);
-                    case 'B' -> {
-                    }
-                    default -> throw new IllegalArgumentException("unknown kind " + f.kind() + " at " + f.name());
+                        break;
+                    case 'Z':
+                        zoned(toAscii, in, out, at, f, r, issues, dec, enc);
+                        break;
+                    case 'P':
+                        packed(in, at, f, r, issues);
+                        break;
+                    case 'B':
+                        break;
+                    default:
+                        throw new IllegalArgumentException("unknown kind " + f.kind() + " at " + f.name());
                 }
             }
         }
@@ -285,7 +378,7 @@ public final class CodePage {
                 String s = strict(host).decode(ByteBuffer.wrap(in, at, n)).toString();
                 conv = encodeMixed(s, cs);
                 if (conv.length > n) {
-                    conv = encodeMixed(s.stripTrailing(), cs); // SO/SI 가 붙어 길어진 만큼 뒤 공백을 줄여 본다
+                    conv = encodeMixed(Text.stripTrailing(s), cs); // SO/SI 가 붙어 길어진 만큼 뒤 공백을 줄여 본다
                 }
             }
         } catch (CharacterCodingException e) {
@@ -363,6 +456,6 @@ public final class CodePage {
     }
 
     private static String where(int rec, Field f, byte[] in, int at, int n) {
-        return "record " + (rec + 1) + " " + f.name() + " @" + f.offset() + " [" + HexFormat.of().formatHex(in, at, at + n) + "]";
+        return "record " + (rec + 1) + " " + f.name() + " @" + f.offset() + " [" + Text.hex(in, at, at + n) + "]";
     }
 }

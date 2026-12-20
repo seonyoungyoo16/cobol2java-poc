@@ -1,7 +1,6 @@
 package c2j.rt;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,9 +19,50 @@ public final class IndexedFile extends CobolFile {
     public enum Access { SEQUENTIAL, RANDOM, DYNAMIC }
 
     /** 레코드 안 키 위치. */
-    public record KeySpec(int offset, int length, boolean duplicates) {
+    public static final class KeySpec {
+        private final int offset;
+        private final int length;
+        private final boolean duplicates;
+
+        public KeySpec(int offset, int length, boolean duplicates) {
+            this.offset = offset;
+            this.length = length;
+            this.duplicates = duplicates;
+        }
+
+        public int offset() {
+            return offset;
+        }
+
+        public int length() {
+            return length;
+        }
+
+        public boolean duplicates() {
+            return duplicates;
+        }
+
         String of(byte[] rec) {
             return new String(rec, offset, length, StandardCharsets.ISO_8859_1);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof KeySpec)) {
+                return false;
+            }
+            KeySpec k = (KeySpec) o;
+            return offset == k.offset && length == k.length && duplicates == k.duplicates;
+        }
+
+        @Override
+        public int hashCode() {
+            return (offset * 31 + length) * 31 + (duplicates ? 1 : 0);
+        }
+
+        @Override
+        public String toString() {
+            return "KeySpec[offset=" + offset + ", length=" + length + ", duplicates=" + duplicates + "]";
         }
     }
 
@@ -84,8 +124,8 @@ public final class IndexedFile extends CobolFile {
             st = "05";
             create = m != Mode.INPUT;
         } else if (m != Mode.OUTPUT) {
-            try (InputStream in = Files.newInputStream(p)) {
-                byte[] all = in.readAllBytes();
+            try {
+                byte[] all = Files.readAllBytes(p);
                 if (variable) {
                     for (int pos = 0; pos + 4 <= all.length; ) {
                         int len = (all[pos] & 0xFF) << 8 | all[pos + 1] & 0xFF;

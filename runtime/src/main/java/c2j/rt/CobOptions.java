@@ -96,23 +96,11 @@ public final class CobOptions {
         try {
             return new CobOptions(
                     Trunc.valueOf(v.get("TRUNC")),
-                    switch (v.get("BINSIZE")) {
-                        case "2-4-8" -> BinSize.IBM;
-                        case "1-2-4-8" -> BinSize.GNU;
-                        default -> throw new IllegalArgumentException("BINSIZE must be 2-4-8 or 1-2-4-8: " + v.get("BINSIZE"));
-                    },
+                    binSize(v.get("BINSIZE")),
                     DispSign.valueOf(v.get("DISPSIGN")),
                     yesNo("ZWB", v.get("ZWB")),
-                    switch (v.get("NUMPROC")) {
-                        case "NOPFD" -> false;
-                        case "PFD" -> true;
-                        default -> throw new IllegalArgumentException("NUMPROC must be NOPFD or PFD: " + v.get("NUMPROC"));
-                    },
-                    switch (v.get("ARITH")) {
-                        case "COMPAT" -> false;
-                        case "EXTEND" -> true;
-                        default -> throw new IllegalArgumentException("ARITH must be COMPAT or EXTEND: " + v.get("ARITH"));
-                    },
+                    choice("NUMPROC", v.get("NUMPROC"), "NOPFD", "PFD"),
+                    choice("ARITH", v.get("ARITH"), "COMPAT", "EXTEND"),
                     Init.valueOf(v.get("INIT")),
                     Collate.valueOf(v.get("COLLATE")),
                     yesNo("SSRANGE", v.get("SSRANGE")));
@@ -125,12 +113,35 @@ public final class CobOptions {
         }
     }
 
+    private static BinSize binSize(String v) {
+        if ("2-4-8".equals(v)) {
+            return BinSize.IBM;
+        }
+        if ("1-2-4-8".equals(v)) {
+            return BinSize.GNU;
+        }
+        throw new IllegalArgumentException("BINSIZE must be 2-4-8 or 1-2-4-8: " + v);
+    }
+
+    /** off 값이면 false, on 값이면 true. 그 밖의 값은 거부. */
+    private static boolean choice(String name, String v, String off, String on) {
+        if (off.equals(v)) {
+            return false;
+        }
+        if (on.equals(v)) {
+            return true;
+        }
+        throw new IllegalArgumentException(name + " must be " + off + " or " + on + ": " + v);
+    }
+
     private static boolean yesNo(String name, String v) {
-        return switch (v) {
-            case "YES", "Y" -> true;
-            case "NO", "N" -> false;
-            default -> throw new IllegalArgumentException(name + " must be YES or NO: " + v);
-        };
+        if ("YES".equals(v) || "Y".equals(v)) {
+            return true;
+        }
+        if ("NO".equals(v) || "N".equals(v)) {
+            return false;
+        }
+        throw new IllegalArgumentException(name + " must be YES or NO: " + v);
     }
 
     /** 옵션 이름 → 값 (parse 와 왕복된다). */

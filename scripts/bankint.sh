@@ -20,6 +20,9 @@ W="out/bankint/$DS"
 # 데이터셋 폴더의 codepage 파일: "<EBCDIC 코드페이지> <ASCII 쪽 코드페이지>" (예: IBM933 MS949). 없으면 IBM037 ↔ ISO-8859-1
 CP=IBM037
 HOST=ISO-8859-1
+# TARGET_JDK: 런타임 도구(CodePage)와 변환본을 이 JDK 로 돌린다 (verify.sh 와 같음)
+TJAVA=java
+[ -n "${TARGET_JDK:-}" ] && TJAVA="$TARGET_JDK/bin/java"
 [ -f "$SRC/codepage" ] && read -r CP HOST < "$SRC/codepage"
 rm -rf "$W"
 mkdir -p "$W/input"
@@ -27,7 +30,7 @@ mkdir -p "$W/input"
 echo "== [EBCDIC 1/2] 레이아웃 추출과 원장 변환 ($CP → $HOST)"
 java -cp build/converter c2j.conv.Main layout --src "$APP/cbl/INTCALC.cbl" --copy "$APP/cpy" --out "$W/layout"
 set +e
-java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$W/layout/ACCTMAST.layout.tsv" "$SRC/acctmast.ebc" "$W/input/acctmast.dat" "$CP" "$HOST" \
+"$TJAVA" -cp build/runtime c2j.rt.tools.CodePage to-ascii "$W/layout/ACCTMAST.layout.tsv" "$SRC/acctmast.ebc" "$W/input/acctmast.dat" "$CP" "$HOST" \
   | tee "$W/to-ascii.log"
 rc=${PIPESTATUS[0]}
 set -e
@@ -36,7 +39,7 @@ if cmp -s "$W/input/acctmast.dat" "$SRC/acctmast.expected"; then IN_SAME=일치;
 echo "독립 기대본과 비교: $IN_SAME"
 [ "$IN_SAME" = 일치 ] || exit 4
 # 원장을 다시 EBCDIC 로: 한글 항목은 SO/SI 를 되살려 원래 바이트가 되어야 한다
-java -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$W/layout/ACCTMAST.layout.tsv" "$W/input/acctmast.dat" "$W/acctmast.back.ebc" "$CP" "$HOST" > "$W/ledger-back.log"
+"$TJAVA" -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$W/layout/ACCTMAST.layout.tsv" "$W/input/acctmast.dat" "$W/acctmast.back.ebc" "$CP" "$HOST" > "$W/ledger-back.log"
 cmp -s "$W/acctmast.back.ebc" "$SRC/acctmast.ebc" && LEDGER_BACK=일치 || LEDGER_BACK=불일치
 echo "원장 왕복(ASCII → $CP): $LEDGER_BACK"
 
@@ -46,8 +49,8 @@ V="out/verify/INTCALC/$DS"
 echo "== [EBCDIC 2/2] 결과 파일 ASCII → $CP 와 되돌림"
 L="$W/layout/INTRSLT.layout.tsv"
 for side in cobol java; do
-  java -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$L" "$V/$side/INTRSLT.dat" "$W/intrslt-$side.ebc" "$CP" "$HOST" > "$W/to-ebcdic-$side.log"
-  java -cp build/runtime c2j.rt.tools.CodePage to-ascii "$L" "$W/intrslt-$side.ebc" "$W/intrslt-$side.back" "$CP" "$HOST" > "$W/back-$side.log"
+  "$TJAVA" -cp build/runtime c2j.rt.tools.CodePage to-ebcdic "$L" "$V/$side/INTRSLT.dat" "$W/intrslt-$side.ebc" "$CP" "$HOST" > "$W/to-ebcdic-$side.log"
+  "$TJAVA" -cp build/runtime c2j.rt.tools.CodePage to-ascii "$L" "$W/intrslt-$side.ebc" "$W/intrslt-$side.back" "$CP" "$HOST" > "$W/back-$side.log"
 done
 cmp -s "$W/intrslt-cobol.ebc" "$W/intrslt-java.ebc" && OUT_SAME=일치 || OUT_SAME=불일치
 cmp -s "$W/intrslt-java.back" "$V/java/INTRSLT.dat" && BACK_SAME=일치 || BACK_SAME=불일치

@@ -1,6 +1,7 @@
 package c2j.rt;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /** SELECT/FD 하나. 파일 상태 코드를 FILE STATUS 항목에 써 준다. */
 public abstract class CobolFile {
@@ -34,7 +35,7 @@ public abstract class CobolFile {
         if (p == null) {
             p = System.getenv(assign);
         }
-        return Path.of(p == null ? assign : p);
+        return Paths.get(p == null ? assign : p);
     }
 
     /** EXTERNAL 파일: I/O 문장을 실행하는 프로그램의 FILE STATUS 항목으로 상태를 돌려준다 (RT-41). */

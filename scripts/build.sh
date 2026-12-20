@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 rm -rf build/runtime build/converter build/harness build/console
 mkdir -p build/runtime build/converter
-javac -encoding UTF-8 -Xlint:all,-serial -d build/runtime $(find runtime/src/main/java -name '*.java')
+# 런타임은 JDK 8 에서도 돌아야 한다 (docs/architecture/jdk-version.md): Java 8 문법·API 로만 컴파일한다
+javac -encoding UTF-8 --release 8 -Xlint:all,-serial,-options -d build/runtime $(find runtime/src/main/java -name '*.java')
 javac -encoding UTF-8 -Xlint:all,-serial -d build/converter $(find converter/src/main/java -name '*.java')
 mkdir -p build/harness
 javac -encoding UTF-8 -Xlint:all,-serial -d build/harness $(find harness/src/main/java -name '*.java')
