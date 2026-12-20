@@ -5,11 +5,15 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+
+import c2j.rt.Text;
 
 /**
  * 운영(z/OS)에서 받은 스냅샷을 검증 폴더 형식으로 들여온다. 수집 폴더(c2j.conv.Main capture-jcl 이 만든 capture.tsv·layout/ 와
@@ -27,8 +31,77 @@ import java.util.List;
  */
 public final class ZosImport {
     /** 들여온 파일 하나. */
-    public record Item(String dd, String phase, String local, long bytes, String sha256, int records, List<String> issues,
-                       String out) {
+    public static final class Item {
+        private final String dd;
+        private final String phase;
+        private final String local;
+        private final long bytes;
+        private final String sha256;
+        private final int records;
+        private final List<String> issues;
+        private final String out;
+
+        public Item(String dd, String phase, String local, long bytes, String sha256, int records, List<String> issues, String out) {
+            this.dd = dd;
+            this.phase = phase;
+            this.local = local;
+            this.bytes = bytes;
+            this.sha256 = sha256;
+            this.records = records;
+            this.issues = issues;
+            this.out = out;
+        }
+
+        public String dd() {
+            return dd;
+        }
+
+        public String phase() {
+            return phase;
+        }
+
+        public String local() {
+            return local;
+        }
+
+        public long bytes() {
+            return bytes;
+        }
+
+        public String sha256() {
+            return sha256;
+        }
+
+        public int records() {
+            return records;
+        }
+
+        public List<String> issues() {
+            return issues;
+        }
+
+        public String out() {
+            return out;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Item)) {
+                return false;
+            }
+            Item o = (Item) other;
+            return java.util.Objects.equals(dd, o.dd) && java.util.Objects.equals(phase, o.phase) && java.util.Objects.equals(local, o.local) && bytes == o.bytes && java.util.Objects.equals(sha256, o.sha256) && records == o.records && java.util.Objects.equals(issues, o.issues) && java.util.Objects.equals(out, o.out);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(dd, phase, local, bytes, sha256, records, issues, out);
+        }
+
+        @Override
+        public String toString() {
+            return "Item[dd=" + dd + ", phase=" + phase + ", local=" + local + ", bytes=" + bytes + ", sha256=" + sha256 + ", records=" + records + ", issues=" + issues + ", out=" + out + "]";
+        }
     }
 
     private ZosImport() {
@@ -39,7 +112,7 @@ public final class ZosImport {
             System.err.println("usage: ZosImport <capture dir> <out dir> [codepage]");
             System.exit(1);
         }
-        int rc = run(Path.of(args[0]), Path.of(args[1]), args.length > 2 ? args[2] : null);
+        int rc = run(Paths.get(args[0]), Paths.get(args[1]), args.length > 2 ? args[2] : null);
         System.exit(rc);
     }
 
@@ -58,7 +131,7 @@ public final class ZosImport {
         List<String> missing = new ArrayList<>();
         int rc = 0;
         for (String l : lines) {
-            if (l.isBlank() || l.startsWith("#")) {
+            if (Text.isBlank(l) || l.startsWith("#")) {
                 continue;
             }
             String[] c = l.split("\t");
@@ -67,7 +140,7 @@ public final class ZosImport {
             int reclen = Integer.parseInt(c[3]);
             Path layoutFile = cap.resolve("layout").resolve(dd + ".layout.tsv");
             List<CodePage.Field> layout = Files.isRegularFile(layoutFile) ? CodePage.readLayout(layoutFile)
-                    : List.of(new CodePage.Field(dd, 0, reclen, 'X', false));
+                    : Collections.singletonList(new CodePage.Field(dd, 0, reclen, 'X', false));
             for (int k = 0; k < 2; k++) {
                 String local = c[4 + k];
                 if (local.equals("-")) {
@@ -116,21 +189,21 @@ public final class ZosImport {
                 items.add(new Item(dd, k == 0 ? "pre" : "post", local, raw.length, sha(raw), raw.length / reclen, issues, written));
             }
         }
-        for (String extra : List.of("SYSOUT.txt", "rc.txt")) {
+        for (String extra : Arrays.asList("SYSOUT.txt", "rc.txt")) {
             Path p = cap.resolve(extra);
             if (Files.isRegularFile(p)) {
                 byte[] raw = Files.readAllBytes(p);
                 String text = new String(raw, StandardCharsets.ISO_8859_1).replace("\r\n", "\n");
-                Files.writeString(out.resolve("expected").resolve(extra), text, StandardCharsets.ISO_8859_1);
+                Files.write(out.resolve("expected").resolve(extra), text.getBytes(StandardCharsets.ISO_8859_1));
                 items.add(new Item(extra, "post", extra, raw.length, sha(raw), (int) text.chars().filter(ch -> ch == '\n').count(),
-                        List.of(), "expected/" + extra));
+                        Collections.<String>emptyList(), "expected/" + extra));
             }
         }
         if (items.isEmpty()) {
             rc = 2;
         }
         byte[] manifest = Files.isRegularFile(cap.resolve("capture.json")) ? Files.readAllBytes(cap.resolve("capture.json")) : new byte[0];
-        Files.writeString(out.resolve("zos-import.json"), json(cs.name(), sha(manifest), items, missing), StandardCharsets.UTF_8);
+        Files.write(out.resolve("zos-import.json"), json(cs.name(), sha(manifest), items, missing).getBytes(StandardCharsets.UTF_8));
         for (Item it : items) {
             System.out.println("zos-import: " + it.phase() + " " + it.dd() + " " + it.records() + " records, " + it.bytes() + " bytes, "
                     + it.issues().size() + " issues -> " + it.out());
@@ -154,7 +227,7 @@ public final class ZosImport {
 
     static String sha(byte[] b) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));
+            return Text.hex(MessageDigest.getInstance("SHA-256").digest(b));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

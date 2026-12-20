@@ -205,7 +205,7 @@ public class SequentialFile extends CobolFile {
     /** n 바이트까지 읽는다 (INPUT 은 스트림, I-O 는 임의 접근 파일). */
     private byte[] readBytes(int n) throws IOException {
         if (io == null) {
-            return in.readNBytes(n);
+            return Text.readNBytes(in, n);
         }
         byte[] b = new byte[n];
         int got = 0;
