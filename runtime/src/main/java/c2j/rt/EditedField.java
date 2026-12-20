@@ -64,7 +64,7 @@ public final class EditedField extends Field {
         int width = digits + (floating != 0 ? 1 : 0);
         BigInteger u = v.setScale(scale, RoundingMode.DOWN).unscaledValue().abs().mod(BigInteger.TEN.pow(width));
         String ds = u.toString();
-        ds = "0".repeat(Math.max(0, width - ds.length())) + ds;
+        ds = Text.repeat('0', Math.max(0, width - ds.length())) + ds;
         boolean zero = u.signum() == 0;
         boolean neg = negative && !zero; // 편집 결과에는 -0 부호를 쓰지 않는다 (프로브 NEG ZERO)
         boolean hasNine = pic.indexOf('9') >= 0;
@@ -115,14 +115,15 @@ public final class EditedField extends Field {
                 continue;
             }
             switch (c) {
-                case '9' -> {
+                case '9':
                     if (!started && floating != 0) {
                         out[lastBlank] = floatSymbol(neg);
                     }
                     started = true;
                     out[o++] = ds.charAt(di++);
-                }
-                case 'Z', '*' -> {
+                    break;
+                case 'Z':
+                case '*': {
                     char d = ds.charAt(di++);
                     if (!started && d == '0') {
                         out[o++] = c == '*' ? '*' : ' ';
@@ -130,8 +131,9 @@ public final class EditedField extends Field {
                         started = true;
                         out[o++] = d;
                     }
+                    break;
                 }
-                case '.' -> {
+                case '.':
                     if (!started) {
                         started = true;
                         if (floating != 0) {
@@ -139,8 +141,11 @@ public final class EditedField extends Field {
                         }
                     }
                     out[o++] = '.';
-                }
-                case ',', 'B', '0', '/' -> {
+                    break;
+                case ',':
+                case 'B':
+                case '0':
+                case '/': {
                     char ins = c == 'B' ? ' ' : c;
                     if (started) {
                         out[o++] = ins;
@@ -148,31 +153,41 @@ public final class EditedField extends Field {
                         out[o] = fill;
                         lastBlank = o++;
                     }
+                    break;
                 }
-                case '+' -> out[o++] = neg ? '-' : '+';
-                case '-' -> out[o++] = neg ? '-' : ' ';
-                case 'C' -> {
+                case '+':
+                    out[o++] = neg ? '-' : '+';
+                    break;
+                case '-':
+                    out[o++] = neg ? '-' : ' ';
+                    break;
+                case 'C':
                     out[o++] = neg ? 'C' : ' ';
                     out[o++] = neg ? 'R' : ' ';
                     i++;
-                }
-                case 'D' -> {
+                    break;
+                case 'D':
                     out[o++] = neg ? 'D' : ' ';
                     out[o++] = neg ? 'B' : ' ';
                     i++;
-                }
-                default -> out[o++] = c;
+                    break;
+                default:
+                    out[o++] = c;
+                    break;
             }
         }
         store(out);
     }
 
     private char floatSymbol(boolean neg) {
-        return switch (floating) {
-            case '+' -> neg ? '-' : '+';
-            case '-' -> neg ? '-' : ' ';
-            default -> floating;
-        };
+        switch (floating) {
+            case '+':
+                return neg ? '-' : '+';
+            case '-':
+                return neg ? '-' : ' ';
+            default:
+                return floating;
+        }
     }
 
     private void store(char[] out) {

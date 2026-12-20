@@ -38,29 +38,34 @@ public final class Cob {
     }
 
     private static void moveOne(Field src, Field dst) {
-        if (dst instanceof EditedField ed && src instanceof NumericField ns && !src.isGroup()) {
-            ed.edit(ns.get(), ns.negativeForMove()); // RT-37 편집
+        if (dst instanceof EditedField && src instanceof NumericField && !src.isGroup()) {
+            NumericField ns = (NumericField) src;
+            ((EditedField) dst).edit(ns.get(), ns.negativeForMove()); // RT-37 편집
             return;
         }
+        ZonedField zs = src instanceof ZonedField ? (ZonedField) src : null;
+        ZonedField zd = dst instanceof ZonedField ? (ZonedField) dst : null;
         if (src.isGroup() || dst.isGroup()) {
             dst.setRawBytes(src.rawBytes());
-        } else if (src instanceof ZonedField zs && dst instanceof ZonedField zd && zs.digits == zd.digits && zs.scale == zd.scale
+        } else if (zs != null && zd != null && zs.digits == zd.digits && zs.scale == zd.scale
                 && zs.signed == zd.signed) {
             // RT-42: 자릿수·소수 자릿수·부호가 같은 DISPLAY 숫자끼리는 GnuCOBOL 이 바이트를 그대로 복사한다
             // (부호 없는 형태로 저장된 부호 필드도 그대로, 원본도 정규화하지 않음: harness/probes/batch/MOVESAME)
             dst.setRawBytes(src.rawBytes());
-        } else if (dst instanceof NumericField nd) {
-            if (src instanceof ZonedField zs && dst instanceof ZonedField zd && invalidInteger(zs) && zd.scale == 0) {
+        } else if (dst instanceof NumericField) {
+            NumericField nd = (NumericField) dst;
+            if (zs != null && zd != null && invalidInteger(zs) && zd.scale == 0) {
                 zd.moveInvalidFrom(zs);
-            } else if (src instanceof NumericField ns) {
+            } else if (src instanceof NumericField) {
+                NumericField ns = (NumericField) src;
                 nd.setByMove(ns.get(), ns.negativeForMove()); // RT-33: 음수 0 부호 유지
             } else {
                 nd.set(alphaAsInteger(src.raw()));
             }
-        } else if (src instanceof ZonedField zs && invalidInteger(zs)) {
+        } else if (zs != null && invalidInteger(zs)) {
             dst.setRaw(zs.raw()); // GnuCOBOL: 숫자가 아닌 바이트도 그대로 옮긴다
-        } else if (src instanceof NumericField ns) {
-            dst.setRaw(ns.unsignedDigits());
+        } else if (src instanceof NumericField) {
+            dst.setRaw(((NumericField) src).unsignedDigits());
         } else {
             dst.setRaw(src.raw());
         }
@@ -73,8 +78,8 @@ public final class Cob {
 
     public static void move(String literal, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof NumericField nd && !dst.isGroup()) {
-                nd.set(alphaAsInteger(literal));
+            if (dst instanceof NumericField && !dst.isGroup()) {
+                ((NumericField) dst).set(alphaAsInteger(literal));
             } else {
                 dst.setRaw(literal);
             }
@@ -83,10 +88,10 @@ public final class Cob {
 
     public static void move(BigDecimal literal, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof EditedField ed) {
-                ed.edit(literal, literal.signum() < 0);
-            } else if (dst instanceof NumericField nd) {
-                nd.setByMove(literal, literal.signum() < 0); // RT-33: MOVE -0.004 → -0.00
+            if (dst instanceof EditedField) {
+                ((EditedField) dst).edit(literal, literal.signum() < 0);
+            } else if (dst instanceof NumericField) {
+                ((NumericField) dst).setByMove(literal, literal.signum() < 0); // RT-33: MOVE -0.004 → -0.00
             } else {
                 dst.setRaw(literal.abs().toPlainString().replace(".", ""));
             }
@@ -95,10 +100,10 @@ public final class Cob {
 
     public static void move(Figurative f, Field... targets) {
         for (Field dst : targets) {
-            if (f == Figurative.ZERO && dst instanceof NumericField nd) {
-                nd.set(BigDecimal.ZERO);
-            } else if (f == Figurative.ZERO && dst instanceof EditedField ed) {
-                ed.edit(BigDecimal.ZERO, false);
+            if (f == Figurative.ZERO && dst instanceof NumericField) {
+                ((NumericField) dst).set(BigDecimal.ZERO);
+            } else if (f == Figurative.ZERO && dst instanceof EditedField) {
+                ((EditedField) dst).edit(BigDecimal.ZERO, false);
             } else {
                 dst.fill(f.fill);
             }
@@ -108,7 +113,8 @@ public final class Cob {
     /** MOVE ALL '문자열' (RT-34): 받는 항목 길이만큼 반복. 숫자 항목은 자릿수만큼 반복한 문자열을 정수로 옮긴다. */
     public static void move(AllLiteral a, Field... targets) {
         for (Field dst : targets) {
-            if (dst instanceof NumericField nd && !dst.isGroup()) {
+            if (dst instanceof NumericField && !dst.isGroup()) {
+                NumericField nd = (NumericField) dst;
                 nd.set(alphaAsInteger(a.repeatTo(nd.digits)));
             } else {
                 dst.setRawBytes(a.repeatTo(dst.length()).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
@@ -361,7 +367,7 @@ public final class Cob {
         }
         if (x instanceof Figurative fg) {
             int n = other instanceof Field f ? f.length() : other.toString().length();
-            return String.valueOf((char) (fg.fill & 0xFF)).repeat(Math.max(1, n));
+            return Text.repeat((char) (fg.fill & 0xFF), Math.max(1, n));
         }
         if (x instanceof AllLiteral al) {
             // ALL 리터럴은 상대 항목 길이만큼 반복하고 넘치면 자른다 (GnuCOBOL 3.1.2 실측: ALL "12" = X(1) "1" 은 참, NIST NC250A)
@@ -463,7 +469,7 @@ public final class Cob {
         String fixed = System.getProperty("c2j.fixedTime", System.getenv("C2J_FIXED_TIME"));
         ZoneId zone = ZoneId.systemDefault();
         ZonedDateTime now;
-        if (fixed != null && !fixed.isBlank()) {
+        if (fixed != null && !Text.isBlank(fixed)) {
             now = LocalDateTime.parse(fixed.trim().replace(' ', 'T')).atZone(zone);
         } else {
             now = ZonedDateTime.now(zone);

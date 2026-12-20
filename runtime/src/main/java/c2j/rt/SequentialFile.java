@@ -2,6 +2,7 @@ package c2j.rt;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -97,12 +98,22 @@ public class SequentialFile extends CobolFile {
                 st = "05"; // SELECT OPTIONAL: INPUT 은 빈 파일처럼, I-O·EXTEND 는 파일을 만든다
             }
             switch (m) {
-                case INPUT -> in = exists ? new BufferedInputStream(Files.newInputStream(path()), 1 << 16)
-                        : InputStream.nullInputStream();
-                case OUTPUT -> out = new BufferedOutputStream(Files.newOutputStream(path()), 1 << 16);
-                case EXTEND -> out = new BufferedOutputStream(Files.newOutputStream(path(),
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND), 1 << 16);
-                case IO -> io = new RandomAccessFile(path().toFile(), "rw");
+                case INPUT:
+                    in = exists ? new BufferedInputStream(Files.newInputStream(path()), 1 << 16)
+                            : new ByteArrayInputStream(new byte[0]);
+                    break;
+                case OUTPUT:
+                    out = new BufferedOutputStream(Files.newOutputStream(path()), 1 << 16);
+                    break;
+                case EXTEND:
+                    out = new BufferedOutputStream(Files.newOutputStream(path(),
+                            StandardOpenOption.CREATE, StandardOpenOption.APPEND), 1 << 16);
+                    break;
+                case IO:
+                    io = new RandomAccessFile(path().toFile(), "rw");
+                    break;
+                default:
+                    break;
             }
             mode = m;
             needsNewline = false;

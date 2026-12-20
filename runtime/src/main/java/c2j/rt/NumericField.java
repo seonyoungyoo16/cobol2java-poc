@@ -86,7 +86,7 @@ public abstract class NumericField extends Field {
     public String unsignedDigits() {
         BigInteger u = get().abs().movePointRight(scale).toBigInteger().mod(BigInteger.TEN.pow(digits));
         String s = u.toString();
-        return "0".repeat(Math.max(0, digits - s.length())) + s;
+        return Text.repeat('0', Math.max(0, digits - s.length())) + s;
     }
 
     /** DISPLAY 형식. 기본은 GnuCOBOL pretty-display, DISPSIGN=COMPAT·SEP 는 IBM 형식. */
@@ -115,7 +115,7 @@ public abstract class NumericField extends Field {
 
     private String digitsOf(BigDecimal v, int n) {
         String d = v.abs().movePointRight(scale).toBigInteger().mod(BigInteger.TEN.pow(n)).toString();
-        return "0".repeat(Math.max(0, n - d.length())) + d;
+        return Text.repeat('0', Math.max(0, n - d.length())) + d;
     }
 
     /** DISPLAY 에 보일 자릿수. TRUNC=BIN 의 BINARY 는 바이트 용량만큼 늘어난다. */

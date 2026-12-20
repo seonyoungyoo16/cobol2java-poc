@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -17,8 +18,8 @@ import java.util.TreeMap;
  */
 public final class Repro {
     public static void main(String[] args) throws IOException {
-        Path in = Path.of(args[0]);
-        Path out = Path.of(args[1]);
+        Path in = Paths.get(args[0]);
+        Path out = Paths.get(args[1]);
         int recLen = Integer.parseInt(args[2]);
         int keyOff = Integer.parseInt(args[3]);
         int keyLen = Integer.parseInt(args[4]);

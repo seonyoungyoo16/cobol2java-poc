@@ -146,7 +146,7 @@ public final class ZonedField extends NumericField {
     @Override
     protected void storeUnscaled(BigInteger unscaled, boolean negative) {
         String s = unscaled.toString();
-        s = "0".repeat(digits - s.length()) + s;
+        s = Text.repeat('0', digits - s.length()) + s;
         char[] cs = s.toCharArray();
         if (signed) {
             int last = cs[digits - 1] - '0';

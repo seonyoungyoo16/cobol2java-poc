@@ -33,7 +33,7 @@ public final class PackedField extends NumericField {
     protected void storeUnscaled(BigInteger unscaled, boolean negative) {
         int nibbles = len * 2 - 1;
         String s = unscaled.toString();
-        s = "0".repeat(nibbles - s.length()) + s;
+        s = Text.repeat('0', nibbles - s.length()) + s;
         int sign = !signed ? 0x0F : (negative ? 0x0D : 0x0C);
         for (int i = 0; i < len; i++) {
             int hi = s.charAt(i * 2) - '0';
