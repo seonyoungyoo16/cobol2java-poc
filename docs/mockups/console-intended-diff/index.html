@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paritas</title>
+<link rel="stylesheet" href="../../../console/web/app.css">
+<link rel="stylesheet" href="../../../console/web/gov.css">
+<style>
+  /* app.css 에 추가할 스타일 */
+  .badge.intended { color: #4b3fb8; background: #f1effd; border-color: #cbc4f5; }
+  .q.intended .q-label { color: #4b3fb8; }
+  .proof.intended { border-color: #cbc4f5; }
+  .proof.intended .gate { background: #f1effd; }
+  .proof.intended .gate-state { color: #4b3fb8; }
+  .alert.intended { background: #f7f6fe; border-color: #cbc4f5; color: #2e2580; }
+  .alert.intended > .i { color: #4b3fb8; }
+  .pair { display: grid; grid-template-columns: 56px 1fr; gap: 2px 10px; margin: 8px 0 4px; font-size: 12.5px; }
+  .pair span { color: var(--text-3); }
+  .pair code { font-family: var(--mono); background: #fff; border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 6px; color: var(--text-1); justify-self: start; }
+  .rule-kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 12px; font-size: 13px; margin-top: 10px; }
+  .rule-kv dt { color: var(--text-3); }
+  .rule-kv dd { margin: 0; }
+  .mock-switch { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 4px 16px rgba(0,0,0,.08); }
+  .mock-switch a { padding: 6px 10px; border-radius: 6px; font-size: 13px; color: var(--text-2); }
+  .mock-switch a[aria-current="page"] { background: var(--primary-bg); color: var(--primary); font-weight: 600; }
+  [data-screen] { display: none; }
+  [data-screen].on { display: block; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></symbol>
+  <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z"/><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-equal" viewBox="0 0 24 24"><path d="M5 9h14"/><path d="M5 15h14"/></symbol>
+</defs></svg>
+
+<div class="shell">
+  <aside class="side" id="side">
+    <a class="brand" href="#list"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"></rect><path d="M8.5 12H14.7M17.3 12H23.5M8.5 20H23.5"></path></svg></span>
+      <span class="brand-text"><b>Paritas</b><small>COBOL → Java</small></span></a>
+    <div class="project"><span class="project-label">프로젝트</span><span class="project-name">CardDemo 배치</span></div>
+    <nav class="nav" aria-label="주 메뉴">
+      <a href="#inventory" data-nav="inventory"><svg class="i"><use href="#i-grid"/></svg><span>인벤토리</span></a>
+      <a href="#list"><svg class="i"><use href="#i-link"/></svg><span>의존성 지도</span></a>
+      <a href="#list"><svg class="i"><use href="#i-code"/></svg><span>코드 비교</span></a>
+      <a href="#list" data-nav="runs"><svg class="i"><use href="#i-shield"/></svg><span>동등성 검증</span></a>
+      <a href="#list"><svg class="i"><use href="#i-check"/></svg><span>NIST 회귀</span></a>
+      <a href="#list"><svg class="i"><use href="#i-map"/></svg><span>Java 지도</span></a>
+      <a href="#approval" data-nav="approval"><svg class="i"><use href="#i-stamp"/></svg><span>승인</span><span class="nav-cnt">9</span></a>
+      <a href="#list"><svg class="i"><use href="#i-filter"/></svg><span>비교 규칙</span></a>
+    </nav>
+    <div class="me">
+      <div class="me-row"><span class="avatar r-dev" aria-hidden="true">도윤</span><div class="me-text"><b>김도윤</b><small>전환 개발자 · 카드계 전환팀</small></div></div>
+      <div class="me-row me-tools">
+        <button class="sess" type="button"><svg class="i"><use href="#i-clock"/></svg><span>자동 로그아웃 <b class="num">14:59</b></span></button>
+        <button class="icon-btn" type="button" aria-label="로그아웃"><svg class="i"><use href="#i-logout"/></svg></button>
+      </div>
+    </div>
+    <div class="side-foot"><span>변환 엔진 c2j 0.1</span><span>원본 기준 GnuCOBOL 3.1.2</span></div>
+  </aside>
+
+  <main id="main" class="main">
+    <!-- ======================= 1. 동등성 검증 목록 ======================= -->
+    <div data-screen="list">
+      <div class="crumbs"><a href="#inventory">인벤토리</a><span>/</span><span>동등성 검증</span></div>
+      <div class="page-head"><div><h1>동등성 검증</h1>
+        <p class="page-sub">같은 입력으로 원본 COBOL과 변환된 Java를 실행해 산출물을 바이트 단위로 비교한 기록입니다.</p></div></div>
+      <div class="queue" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="q ok" style="cursor:default"><span class="q-label"><svg class="i"><use href="#i-check"/></svg>통과</span><span class="q-value">59<small>/ 61회</small></span><span class="q-foot">모든 산출물이 원본과 같음</span></div>
+        <div class="q intended" style="cursor:default"><span class="q-label"><svg class="i"><use href="#i-equal"/></svg>의도한 차이</span><span class="q-value">2<small>회</small></span><span class="q-foot">다른 곳이 모두 문서화된 규칙으로 설명됨</span></div>
+        <div class="q" style="cursor:default"><span class="q-label"><svg class="i"><use href="#i-x"/></svg>불일치</span><span class="q-value">0<small>회</small></span><span class="q-foot">설명되지 않는 차이가 있음</span></div>
+        <div class="q" style="cursor:default"><span class="q-label"><svg class="i"><use href="#i-code"/></svg>검증한 프로그램</span><span class="q-value">12<small>개</small></span><span class="q-foot">데이터셋 30종</span></div>
+      </div>
+      <section class="card">
+        <div class="card-head"><h2>실행 기록</h2><span class="chip">프로그램: <b class="mono" style="margin:0 4px">CBACT01C</b></span></div>
+        <div class="table-wrap"><table class="t">
+          <thead><tr><th>프로그램</th><th>데이터셋</th><th>판정</th><th>증거</th><th class="r">일치 산출물</th><th>컴파일 옵션</th><th class="r">비교 레코드</th><th>승인 상태</th><th>실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
+          <tbody>
+            <tr><td><a class="prog" href="#detail">CBACT01C</a></td><td>CardDemo 원본</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>통과</span></td><td><span class="badge mute">스냅샷 없음</span></td><td class="r num">5/5</td><td class="sub">기본</td><td class="r">888</td><td><span class="badge mute">요청 전</span></td><td class="num">12-06 21:31</td><td><a href="#detail">상세</a></td></tr>
+            <tr><td><a class="prog" href="#detail">CBACT01C</a></td><td>jdk8-carddemo</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>통과</span></td><td><span class="badge ok">유효</span></td><td class="r num">5/5</td><td class="sub">기본</td><td class="r">888</td><td><span class="badge mute">요청 전</span></td><td class="num">12-20 18:40</td><td><a href="#detail">상세</a></td></tr>
+            <tr><td><a class="prog" href="#detail">CBACT01C</a></td><td>opt-bin-low</td><td><span class="badge intended" title="TRUNC=BIN 숫자 표시 형식 (GnuCOBOL 고유)"><svg class="i"><use href="#i-equal"/></svg>의도한 차이</span></td><td><span class="badge ok">유효</span></td><td class="r num">4/5</td><td class="mono">BINSIZE=2-4-8,TRUNC=BIN,INIT=LOW</td><td class="r">888</td><td><span class="badge mute">요청 전</span></td><td class="num">12-20 20:59</td><td><a href="#detail">상세</a></td></tr>
+            <tr><td><a class="prog" href="#detail">CBACT01C</a></td><td>opt-low</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>통과</span></td><td><span class="badge mute">스냅샷 없음</span></td><td class="r num">5/5</td><td class="mono">BINSIZE=2-4-8,INIT=LOW</td><td class="r">888</td><td><span class="badge mute">요청 전</span></td><td class="num">12-06 21:31</td><td><a href="#detail">상세</a></td></tr>
+          </tbody></table></div>
+        <div class="t-foot"><span>4건 / 전체 61건</span><span>원본 GnuCOBOL 3.1.2 · 변환본 Java 21</span></div>
+      </section>
+    </div>
+
+    <!-- ======================= 2. 실행 상세 ======================= -->
+    <div data-screen="detail">
+      <div class="crumbs"><a href="#inventory">인벤토리</a><span>/</span><a href="#list">동등성 검증</a><span>/</span><span class="mono">CBACT01C</span><span>/</span><span>opt-bin-low</span></div>
+      <div class="page-head">
+        <div><h1><span class="mono">CBACT01C</span><span style="font-weight:400;color:var(--text-2)">· opt-bin-low</span></h1>
+          <p class="page-sub">컴파일 옵션 <span class="mono">BINSIZE=2-4-8,TRUNC=BIN,INIT=LOW</span> · 실행 <span class="num">2026-12-20 20:59</span></p></div>
+        <div class="actions"><a class="btn" href="#list"><svg class="i"><use href="#i-code"/></svg>코드 비교</a><button class="btn" type="button"><svg class="i"><use href="#i-terminal"/></svg>재실행 명령 복사</button></div>
+      </div>
+
+      <section class="proof intended" aria-label="동등성 판정">
+        <div class="gate">
+          <span class="gate-label">동등성 판정</span>
+          <span class="gate-state"><svg class="i"><use href="#i-equal"/></svg>의도한 차이</span>
+          <span class="gate-sub">산출물 5개 중 1개가 다르고, 다른 곳 250줄이 모두 규칙 1개로 설명됩니다<br>비교 레코드 <span class="num">888</span>개</span>
+        </div>
+        <div class="prints">
+          <div class="print"><span class="f">SYSOUT.txt<small>화면 출력 (SYSOUT)</small></span>
+            <span class="hashes"><span>원본</span><code>5f803fb3b361fb7803578a9de4f5485fa07e18346302835a97e87c4e4d0c67e3</code><span>변환본</span><code class="diff">9fcd6cd495c690f1247f868c95cbfeca0bec59b8c39b14ae3cd06349afb44be6</code></span>
+            <span style="text-align:right"><span class="badge intended"><svg class="i"><use href="#i-equal"/></svg>의도한 차이</span><span class="sub num" style="display:block;color:var(--text-3);font-size:12px;margin-top:2px">40.5 KB → 40.7 KB</span></span></div>
+          <div class="print"><span class="f">rc.txt<small>종료 코드</small></span><span class="hashes"><span>원본</span><code>9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa</code><span>변환본</span><code>9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa</code></span><span style="text-align:right"><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>일치</span></span></div>
+          <div class="print"><span class="f">OUTFILE.dat<small>출력 파일 OUTFILE</small></span><span class="hashes"><span>원본</span><code>6afb545394178bc7b22b50d46fb3867c51b4f29d432b77a17687688c7df71b8c</code><span>변환본</span><code>6afb545394178bc7b22b50d46fb3867c51b4f29d432b77a17687688c7df71b8c</code></span><span style="text-align:right"><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>일치</span></span></div>
+          <div class="print"><span class="f">ARRYFILE.dat<small>출력 파일 ARRYFILE</small></span><span class="hashes"><span>원본</span><code>ff033653be454b12352edbf3426f8122c25ffbc4d1818d19b13a452bb87a0bfc</code><span>변환본</span><code>ff033653be454b12352edbf3426f8122c25ffbc4d1818d19b13a452bb87a0bfc</code></span><span style="text-align:right"><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>일치</span></span></div>
+          <div class="print"><span class="f">VBRCFILE.dat<small>출력 파일 VBRCFILE</small></span><span class="hashes"><span>원본</span><code>5031a2ba5fe40319c386bd9f62f3259d45f568cadae39e5528fd01353f860c71</code><span>변환본</span><code>5031a2ba5fe40319c386bd9f62f3259d45f568cadae39e5528fd01353f860c71</code></span><span style="text-align:right"><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>일치</span></span></div>
+        </div>
+      </section>
+
+      <div class="alert intended" style="margin-top:12px"><svg class="i"><use href="#i-equal"/></svg><div>
+        <b>SYSOUT.txt — 다른 250줄이 모두 「TRUNC=BIN 숫자 표시 형식」 규칙으로 설명됩니다</b>
+        <p>GnuCOBOL은 <span class="mono">-fnotrunc</span>로 컴파일하면 BINARY가 아닌 숫자 항목도 소수점 없이 뒤 부호로 보입니다. IBM TRUNC(BIN)은 BINARY 항목의 자르기만 바꾸므로 변환본은 기본 형식을 유지합니다.</p>
+        <div class="pair"><span>원본</span><code>ACCT-CURR-BAL           :000000019400+</code><span>변환본</span><code>ACCT-CURR-BAL           :+0000000194.00</code></div>
+        <dl class="rule-kv">
+          <dt>규칙</dt><dd><span class="mono">ID-01</span> TRUNC=BIN 숫자 표시 형식 · <a href="#detail">근거 문서 (compile-options.md)</a></dd>
+          <dt>적용 조건</dt><dd>컴파일 옵션에 TRUNC=BIN이 있는 실행의 화면 출력(SYSOUT)만</dd>
+          <dt>판정 방법</dt><dd>다른 줄마다 변환본의 숫자 표시(<span class="mono">+0000000194.00</span>)를 원본 형식(<span class="mono">000000019400+</span>)으로 바꿔 원본과 바이트까지 같은지 확인. 한 줄이라도 설명되지 않으면 불일치로 판정</dd>
+          <dt>설명된 줄</dt><dd class="num">250 / 250줄 (첫 차이 4번째 줄)</dd>
+        </dl>
+        <div style="margin-top:8px"><button class="btn sm" type="button">해당 레코드 보기</button></div></div></div>
+    </div>
+
+    <!-- ======================= 3. 인벤토리·승인에 미치는 영향 ======================= -->
+    <div data-screen="inventory">
+      <div class="crumbs"><span>CardDemo 배치</span><span>/</span><span>인벤토리</span></div>
+      <div class="page-head"><div><h1>인벤토리</h1><p class="page-sub">COBOL 프로그램 31개 · 코드 15,822줄 · 문장 7,379개를 변환기로 분석했습니다.</p></div></div>
+      <section class="card">
+        <div class="card-head"><h2>프로그램</h2></div>
+        <div class="table-wrap"><table class="t">
+          <thead><tr><th>프로그램</th><th>업무 기능</th><th>상태</th><th>검증 기록</th><th>승인 상태</th></tr></thead>
+          <tbody>
+            <tr><td><a class="prog" href="#list">CBACT01C</a></td><td>계좌 파일 추출</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>동등성 확인</span></td><td>4회 · <span class="badge intended"><svg class="i"><use href="#i-equal"/></svg>의도한 차이 1</span></td><td><span class="badge mute">요청 전</span></td></tr>
+            <tr><td><a class="prog" href="#list">CBACT02C</a></td><td>카드 파일 출력</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>동등성 확인</span></td><td>2회</td><td><span class="badge mute">요청 전</span></td></tr>
+            <tr><td><a class="prog" href="#list">CBTRN03C</a></td><td>거래 내역 보고서</td><td><span class="badge ok"><svg class="i"><use href="#i-check"/></svg>동등성 확인</span></td><td>7회 · <span class="badge intended"><svg class="i"><use href="#i-equal"/></svg>의도한 차이 1</span></td><td><span class="badge mute">요청 전</span></td></tr>
+          </tbody></table></div>
+      </section>
+      <section class="card" style="margin-top:16px">
+        <div class="card-head"><h2>승인 조건 (CBACT01C)</h2></div>
+        <div class="card-body">
+          <div class="alert ok" style="margin:0"><svg class="i"><use href="#i-check"/></svg><div><b>모든 실행의 산출물이 원본과 같음</b><p>4건 중 3건 같음, 의도한 차이 1건 (규칙 ID-01)</p></div></div>
+        </div>
+      </section>
+      <p class="page-sub" style="margin-top:12px">Java 지도도 같은 기준을 씁니다: 의도한 차이만 있는 프로그램은 「원본 대조됨」이고, 실행 기록 문구에 「의도한 차이 1건」을 덧붙입니다.</p>
+    </div>
+  </main>
+</div>
+
+<nav class="mock-switch" aria-label="화면 전환">
+  <a href="#list">검증 목록</a><a href="#detail">실행 상세</a><a href="#inventory">인벤토리·승인</a>
+</nav>
+<script>
+  function show() {
+    const id = (location.hash || '#list').slice(1);
+    document.querySelectorAll('[data-screen]').forEach((s) => s.classList.toggle('on', s.dataset.screen === id));
+    document.querySelectorAll('.mock-switch a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id));
+    document.querySelectorAll('.nav a').forEach((a) => a.removeAttribute('aria-current'));
+    const nav = document.querySelector(`.nav a[data-nav="${id === 'inventory' ? 'inventory' : 'runs'}"]`);
+    if (nav) nav.setAttribute('aria-current', 'page');
+    window.scrollTo(0, 0);
+  }
+  addEventListener('hashchange', show); show();
+</script>
+</body>
+</html>

@@ -13,6 +13,9 @@
   --err: #d6363b;
   --err-bg: #fdeeee;
   --err-border: #f3bcbe;
+  --intended: #4b3fb8;
+  --intended-bg: #f1effd;
+  --intended-border: #cbc4f5;
   --mute: #8c8c8c;
   --mute-bg: #f4f4f5;
   --bg: #f5f6f8;
@@ -116,6 +119,9 @@ select.select { height: 32px; border: 1px solid #d0d3d9; border-radius: var(--r)
 .badge.err { color: var(--err); background: var(--err-bg); border-color: var(--err-border); }
 .badge.mute { color: var(--text-2); background: var(--mute-bg); border-color: var(--line); }
 .badge.info { color: var(--primary); background: var(--primary-bg); border-color: var(--primary-border); }
+/* 의도한 차이: 다르지만 문서화된 규칙으로 모두 설명된 실행 (통과·불일치와 구분) */
+.badge.intended { color: var(--intended); background: var(--intended-bg); border-color: var(--intended-border); }
+.intended-note { color: var(--intended); font-size: 12px; }
 .dot { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; background: var(--mute-bg); color: var(--text-2); font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
@@ -134,6 +140,7 @@ a.chip:hover { color: var(--primary); border-color: var(--primary-border); }
 .q.ok .q-label { color: var(--ok); }
 .q.warn .q-label { color: #ad6800; }
 .q.err .q-label { color: var(--err); }
+.q.intended .q-label { color: var(--intended); }
 
 /* ---------- progress (코드 줄 기준 전환 현황) ---------- */
 .progress { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line-soft); }
@@ -195,6 +202,14 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .alert.err { background: var(--err-bg); border-color: var(--err-border); color: #8f1d21; }
 .alert.warn { background: var(--warn-bg); border-color: var(--warn-border); color: #7a4a00; }
 .alert.info { background: var(--primary-bg); border-color: var(--primary-border); color: #163f94; }
+.alert.intended { background: #f7f6fe; border-color: var(--intended-border); color: #2e2580; }
+.alert.intended > .i { color: var(--intended); }
+.intended-pair { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 4px; font-size: 12.5px; }
+.intended-pair span { color: var(--text-3); }
+.intended-pair code { font-family: var(--mono); background: #fff; border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 6px; color: var(--text); justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
+.rule-kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin: 10px 0 0; }
+.rule-kv dt { color: var(--text-3); }
+.rule-kv dd { margin: 0; color: var(--text); }
 .alert b { display: block; }
 .alert p { margin: 2px 0 0; }
 .sk { background: linear-gradient(90deg, #eef0f3 0, #f6f7f9 50%, #eef0f3 100%); background-size: 200% 100%; animation: sk 1.2s infinite linear; border-radius: 4px; height: 14px; }
@@ -289,6 +304,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .proof { display: grid; grid-template-columns: 260px 1fr; border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; overflow: hidden; }
 .proof.ok { border-color: var(--ok-border); }
 .proof.err { border-color: var(--err-border); }
+.proof.intended { border-color: var(--intended-border); }
+.proof.intended .gate { background: var(--intended-bg); }
+.proof.intended .gate-state { color: var(--intended); }
 .gate { padding: 20px; display: flex; flex-direction: column; gap: 6px; justify-content: center; border-right: 1px solid var(--line-soft); }
 .proof.ok .gate { background: var(--ok-bg); }
 .proof.err .gate { background: var(--err-bg); }
@@ -518,6 +536,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .jm-diff dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 6px 0 0; }
 .jm-diff dt { color: var(--text-3); font-size: 12px; }
 .jm-diff dd { margin: 0; white-space: pre-wrap; word-break: break-all; color: var(--text); }
+.jm-diff.intended { border-color: var(--intended-border); background: var(--intended-bg); }
+.jm-diff.intended > .i, .jm-diff.intended b { color: var(--intended); }
 .jm-via { margin: 0 16px 10px; font-size: 12.5px; color: var(--text-2); }
 .jm-frame { position: relative; height: calc(100vh - 250px); min-height: 520px; background: #fbfbfc; border-top: 1px solid var(--line-soft); }
 .jm-frame iframe { display: block; width: 100%; height: 100%; border: 0; }

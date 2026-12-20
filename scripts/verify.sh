@@ -12,6 +12,7 @@
 #   OPTIONS 환경변수: 컴파일 옵션 프로필 (docs/spec/compile-options.md)
 #   TARGET_JDK 환경변수: 변환본(과 런타임 도구)만 이 JDK 로 컴파일·실행한다. 변환기·비교는 PATH 의 java. 예) TARGET_JDK=/opt/jdk8
 #   CALL 'CEE3ABD'(LE ABEND)는 원본 쪽에 harness/cobol/CEE3ABD.cbl 스텁을 써서 "반환 코드 16"으로 맞춘다 (Java 런타임과 같은 규칙).
+#   종료 코드: 0 모든 산출물 일치, 4 의도한 차이(다른 곳이 모두 문서화된 규칙으로 설명됨, harness IntendedDiff), 3 불일치, 2 입력 오류
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

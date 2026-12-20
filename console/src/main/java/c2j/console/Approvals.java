@@ -194,14 +194,33 @@ final class Approvals {
     static List<Map<String, Object>> conditions(Target t, List<Map<String, Object>> runs) {
         List<Map<String, Object>> cur = runs.stream().filter(r -> Boolean.TRUE.equals(r.get("current"))).toList();
         long strict = cur.stream().filter(r -> Boolean.TRUE.equals(r.get("allSame"))).count();
-        // 승인된 비교 예외 규칙으로 모든 차이가 설명되는 실행도 통과로 센다 (엄격 판정과 따로 표시)
-        long viaRules = cur.stream().filter(r -> !Boolean.TRUE.equals(r.get("allSame")) && Boolean.TRUE.equals(r.get("coveredByRules"))).count();
-        long same = strict + viaRules;
+        // 의도한 차이(문서화된 규칙, Compare 가 판정)와 승인된 비교 예외 규칙으로 모든 차이가 설명되는 실행도 통과로 센다 (엄격 판정과 따로 표시)
+        long intended = cur.stream().filter(r -> !Boolean.TRUE.equals(r.get("allSame")) && "INTENDED".equals(r.get("verdict"))).count();
+        long viaRules = cur.stream().filter(r -> !Boolean.TRUE.equals(r.get("allSame")) && !"INTENDED".equals(r.get("verdict"))
+                && Boolean.TRUE.equals(r.get("coveredByRules"))).count();
+        long same = strict + intended + viaRules;
         return List.of(
                 cond(t.javaSha() != null, "변환을 막는 구문 없음", t.javaSha() != null ? "변환 Java 생성됨" : "변환 Java 없음"),
                 cond(!cur.isEmpty(), "현재 변환본으로 검증 실행 1건 이상", cur.size() + "건" + excluded(runs, cur.size())),
                 cond(!cur.isEmpty() && same == cur.size(), "모든 실행의 산출물이 원본과 같음",
-                        strict + "/" + cur.size() + "건 같음" + (viaRules > 0 ? ", 승인된 비교 예외로 통과 " + viaRules + "건" : "")));
+                        strict + "/" + cur.size() + "건 같음" + (intended > 0 ? ", 의도한 차이 " + intended + "건" + intendedRules(cur) : "")
+                                + (viaRules > 0 ? ", 승인된 비교 예외로 통과 " + viaRules + "건" : "")));
+    }
+
+    /** 의도한 차이 실행들이 기대는 규칙 ID (예: " (규칙 ID-01)"). */
+    @SuppressWarnings("unchecked")
+    private static String intendedRules(List<Map<String, Object>> cur) {
+        java.util.TreeSet<String> ids = new java.util.TreeSet<>();
+        for (Map<String, Object> r : cur) {
+            if ("INTENDED".equals(r.get("verdict")) && r.get("artifactDetails") instanceof List<?> arts) {
+                for (Object a : arts) {
+                    if (a instanceof Map<?, ?> m && m.get("intended") instanceof Map<?, ?> i && i.get("rule") != null) {
+                        ids.add(String.valueOf(i.get("rule")));
+                    }
+                }
+            }
+        }
+        return ids.isEmpty() ? "" : " (규칙 " + String.join(", ", ids) + ")";
     }
 
     private static String excluded(List<Map<String, Object>> runs, int current) {

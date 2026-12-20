@@ -37,7 +37,14 @@ const programs = tsv(path.join(metaDir, 'programs.tsv')).map(([name, src, file, 
   const latest = new Map();
   for (const [, ds, report] of tsv(path.join(metaDir, 'runs.tsv')).filter(([p]) => p === name)) {
     const r = JSON.parse(fs.readFileSync(report, 'utf8'));
-    const run = { dataset: ds, same: r.allSame === true, at: String(r.generatedAt || '').slice(0, 10) };
+    // 의도한 차이(Compare 판정 INTENDED: 다른 곳이 모두 문서화된 규칙으로 설명됨)는 대조됨으로 세고 규칙을 따로 남긴다
+    const intended = r.allSame !== true && r.verdict === 'INTENDED';
+    const run = { dataset: ds, same: r.allSame === true || intended, at: String(r.generatedAt || '').slice(0, 10) };
+    if (intended) {
+      const a = (r.artifacts || []).find((x) => !x.same && x.intended) || {};
+      const i = a.intended || {};
+      run.intended = { rule: i.rule || '', title: i.title || '', file: a.file || '', lines: i.lines || 0, cobol: i.cobol || '', java: i.java || '' };
+    }
     // 다르면 처음 다른 파일·줄과 원본/변환본 값 (콘솔 목록이 보여 준다)
     const bad = run.same ? null : (r.artifacts || []).find((x) => !x.same);
     if (bad) {
@@ -95,10 +102,12 @@ if (fs.existsSync(path.join(appDir, 'signon/web/app.js'))) {
 }
 
 const runText = (runs) => {
-  const ok = runs.filter((r) => r.same).length;
+  const ok = runs.filter((r) => r.same && !r.intended).length;
+  const intended = runs.filter((r) => r.intended);
   const bad = runs.filter((r) => !r.same).map((r) => r.dataset);
   const at = runs.map((r) => r.at).sort().pop();
-  return `${runs.length}건 중 ${ok}건 일치${bad.length ? ` (불일치: ${bad.join(', ')})` : ''}, 최근 ${at} [${runs.map((r) => r.dataset).join(', ')}]`;
+  const note = intended.length ? `, 의도한 차이 ${intended.length}건 (${intended.map((r) => `${r.dataset}: 규칙 ${r.intended.rule}`).join(', ')})` : '';
+  return `${runs.length}건 중 ${ok}건 일치${note}${bad.length ? ` (불일치: ${bad.join(', ')})` : ''}, 최근 ${at} [${runs.map((r) => r.dataset).join(', ')}]`;
 };
 const callers = (p) => programs.filter((q) => q.calls.includes(p.name) && q.runs.length);
 const verdict = (p) => {

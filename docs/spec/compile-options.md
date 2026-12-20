@@ -44,11 +44,21 @@
 | 프로그램 | `BINSIZE=2-4-8,TRUNC=BIN,INIT=LOW` | `BINSIZE=2-4-8,INIT=LOW` |
 |---|---|---|
 | CBACT02C·CBACT03C·CBACT04C·CBCUS01C·CBTRN01C·CBTRN02C·CBSTM03B·SIGNBAT(+AUTHSVC) | 모든 산출물 일치 | — |
-| CBACT01C | 출력 파일 4개·rc 일치, SYSOUT 불일치 | 모두 일치 |
-| CBTRN03C | 보고서 파일·rc 일치, SYSOUT 2줄 불일치 | 모두 일치 |
+| CBACT01C | 출력 파일 4개·rc 일치, SYSOUT 의도한 차이(ID-01, 250줄) | 모두 일치 |
+| CBTRN03C | 보고서 파일·rc 일치, SYSOUT 의도한 차이(ID-01, 2줄) | 모두 일치 |
 | TFBATCH(+DGFiP 서브프로그램 5개) | — | `SSRANGE=NO`로 모두 일치 (기본 YES는 원본 결함에서 멈춤, 의도한 차이) |
 
 TRUNC=BIN 불일치는 모두 **부호 있는 소수 DISPLAY·PACKED 항목의 DISPLAY 형식**이다. GnuCOBOL은 `-fnotrunc`로 컴파일하면 `ACCT-CURR-BAL`(S9(10)V99)을 `000000019400+`처럼 소수점 없이 뒤 부호로 보이고, 기본 컴파일은 `+0000000194.00`이다. BINARY와 상관없는 항목의 DISPLAY 형식이 바뀌는 GnuCOBOL 고유 동작이고, IBM TRUNC(BIN)은 BINARY 항목의 자르기만 바꾼다. 그래서 런타임은 TRUNC=BIN에서도 기본 DISPLAY 형식을 쓰고 이 차이는 **의도한 차이**로 둔다. 파일 출력·반환 코드는 모두 같고, TRUNC=BIN을 뺀 조합은 두 프로그램 모두 일치한다.
+
+### 의도한 차이 판정 (규칙 ID-01, 2026-12-20)
+
+비교기(`c2j.harness.Compare`)는 바이트 비교 결과(`allSame`·`same`)를 그대로 남기고, 판정(`verdict`)을 따로 낸다: `SAME`(모두 같음) · `INTENDED`(다른 곳이 모두 문서화된 규칙으로 설명됨) · `DIFF`. `verify.sh` 종료 코드는 0 · 4 · 3이다. 규칙은 `harness/src/main/java/c2j/harness/IntendedDiff.java`에 있다.
+
+- **적용 조건**: 실행 폴더의 `options.txt`에 `TRUNC=BIN`이 있고, 산출물이 화면 출력(`SYSOUT.txt`)일 때만. 출력 파일과 종료 코드(`rc.txt`)는 어떤 경우에도 바이트가 같아야 한다.
+- **판정 방법**: 줄 수가 같고, 다른 줄마다 변환본 줄의 숫자 표시를 "같은 숫자열·같은 부호, 소수점 없음, 부호는 뒤(존 십진수) 또는 앞(COMP-3·SIGN LEADING SEPARATE)"으로 바꿨을 때 원본 줄과 바이트까지 같아야 한다. 숫자 밖의 글자, 숫자열, 부호가 하나라도 다르면 그 실행은 `DIFF`다.
+- **근거**: GnuCOBOL 3.1.2 프로브(같은 프로그램을 기본과 `-fnotrunc`로 컴파일)에서 `+012.34`→`01234+`, `-012.34`→`01234-`, `012.34`→`01234`, `+00123`→`00123+`, COMP-3 `-00045.60`→`-0004560`, SIGN LEADING SEPARATE `-001.50`→`-00150`, `-.25`→`25-`. BINARY는 TRUNC=BIN에서 바이트 용량 자릿수(`-0077`→`-00077`)로 바뀌는데 변환본도 같은 자릿수를 내므로 이 규칙 대상이 아니다(자릿수가 다르면 설명하지 않는다). 단위 테스트 `IntendedDiffTest`.
+- **콘솔**: 실행 목록·상세에 「의도한 차이」로 따로 보이고, 인벤토리 상태와 승인 조건은 통과로 센다(승인 조건에 "의도한 차이 N건 (규칙 ID-01)"을 함께 적는다). Java 지도도 「원본 대조됨」으로 세고 실행 문구에 의도한 차이를 덧붙인다.
+- **실행 결과**: CBACT01C(250줄)·CBTRN03C(2줄)의 `opt-bin-low`가 모두 `INTENDED`(종료 코드 4)다.
 
 ## 출처 (확인일 2026-12-06)
 

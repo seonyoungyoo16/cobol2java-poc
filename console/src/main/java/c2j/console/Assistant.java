@@ -272,7 +272,8 @@ public final class Assistant {
                 }
                 sb.append(", OPEN ").append(f.get("open")).append('\n');
             }
-            sb.append("- 결과: ").append(Boolean.TRUE.equals(run.get("allSame")) ? "모든 산출물 바이트 일치" : "불일치 있음");
+            sb.append("- 결과: ").append(Boolean.TRUE.equals(run.get("allSame")) ? "모든 산출물 바이트 일치"
+                    : "INTENDED".equals(run.get("verdict")) ? "의도한 차이 (다른 곳이 모두 문서화된 규칙으로 설명됨)" : "불일치 있음");
             if (run.get("rc") != null) {
                 sb.append(", 반환 코드 ").append(run.get("rc"));
             }
@@ -282,7 +283,9 @@ public final class Assistant {
                     continue;
                 }
                 sb.append("  - ").append(a.get("file")).append(": ").append(a.get("records")).append("레코드, ")
-                        .append(Boolean.TRUE.equals(a.get("same")) ? "일치" : "불일치 (레코드 " + a.get("diffRecord") + ")").append('\n');
+                        .append(Boolean.TRUE.equals(a.get("same")) ? "일치" : a.get("intended") instanceof Map<?, ?> i
+                                ? "의도한 차이 (규칙 " + i.get("rule") + " " + i.get("title") + ", " + i.get("lines") + "줄)"
+                                : "불일치 (레코드 " + a.get("diffRecord") + ")").append('\n');
             }
             String sha = ws.runJavaSha(prog, ds, s.id());
             sb.append("- 실행한 Java: ").append(sha == null ? "확인 불가" : sha.equals(currentSha)
