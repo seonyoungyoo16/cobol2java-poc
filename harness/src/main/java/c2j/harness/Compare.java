@@ -18,7 +18,22 @@ import java.util.List;
 public final class Compare {
 
     public record Result(String file, int recLen, long cobolBytes, long javaBytes, int records, int javaRecords, String cobolHash,
-                  String javaHash, boolean same, String detail, long diffOffset, int diffRecord, int diffOffsetInRecord) {
+                  String javaHash, boolean same, String detail, long diffOffset, int diffRecord, int diffOffsetInRecord,
+                  RecordDiff.Summary summary) {
+        Result withSummary(RecordDiff.Summary s) {
+            return new Result(file, recLen, cobolBytes, javaBytes, records, javaRecords, cobolHash, javaHash, same, detail, diffOffset,
+                    diffRecord, diffOffsetInRecord, s);
+        }
+    }
+
+    /** 실행 폴더의 layout/<DD>.layout.tsv (verify.sh 가 변환기 layout 명령으로 만든다). 없으면 null. */
+    public static List<FieldDiff.Field> layoutFor(Path layoutDir, String file) throws IOException {
+        if (layoutDir == null) {
+            return null;
+        }
+        int dot = file.lastIndexOf('.');
+        Path f = layoutDir.resolve((dot > 0 ? file.substring(0, dot) : file) + ".layout.tsv");
+        return Files.isRegularFile(f) ? FieldDiff.parse(Files.readString(f, StandardCharsets.UTF_8)) : null;
     }
 
     public static void main(String[] args) throws IOException {
@@ -29,7 +44,14 @@ public final class Compare {
         List<Result> results = new ArrayList<>();
         for (int i = 4; i < args.length; i++) {
             String[] spec = args[i].split(":");
-            results.add(compare(cobolDir.resolve(spec[0]), javaDir.resolve(spec[0]), Integer.parseInt(spec[1])));
+            Result r = compare(cobolDir.resolve(spec[0]), javaDir.resolve(spec[0]), Integer.parseInt(spec[1]));
+            if (!r.same() && !spec[0].equals("rc.txt")) {
+                byte[] x = Files.exists(cobolDir.resolve(spec[0])) ? Files.readAllBytes(cobolDir.resolve(spec[0])) : new byte[0];
+                byte[] y = Files.exists(javaDir.resolve(spec[0])) ? Files.readAllBytes(javaDir.resolve(spec[0])) : new byte[0];
+                r = r.withSummary(RecordDiff.summarize(spec[0], x, y, r.recLen(), layoutFor(report.resolveSibling("layout"), spec[0]),
+                        RecordDiff.Allow.NONE));
+            }
+            results.add(r);
         }
         boolean allSame = results.stream().allMatch(Result::same);
         StringBuilder sb = new StringBuilder();
@@ -47,6 +69,15 @@ public final class Compare {
         for (Result r : results) {
             if (!r.same()) {
                 sb.append("\n## ").append(r.file()).append(" 첫 차이\n\n```\n").append(r.detail()).append("\n```\n");
+                RecordDiff.Summary m = r.summary();
+                if (m != null) {
+                    sb.append("\n레코드 분류: 완전 일치 ").append(m.same()).append(" · 부분 일치 ").append(m.partial()).append(" · 원본에만 ")
+                            .append(m.cobolOnly()).append(" · 변환본에만 ").append(m.javaOnly()).append("\n\n| 필드 | 다른 레코드 | 처음 | 원본 | 변환본 |\n|---|---:|---:|---|---|\n");
+                    for (RecordDiff.FieldStat f : m.fields().subList(0, Math.min(20, m.fields().size()))) {
+                        sb.append("| ").append(f.field()).append(" | ").append(f.count()).append(" | ").append(f.firstRecord()).append(" | `")
+                                .append(f.first().cobol()).append("` | `").append(f.first().java()).append("` |\n");
+                    }
+                }
             }
         }
         Files.writeString(report, sb.toString(), StandardCharsets.UTF_8);
@@ -99,7 +130,7 @@ public final class Compare {
         }
         int javaRecords = recLen > 0 ? y.length / recLen : count(y, (byte) '\n');
         return new Result(a.getFileName().toString(), recLen, x.length, y.length, records, javaRecords, sha(x), sha(y), same,
-                detail, diffOffset, diffRecord, diffInRecord);
+                detail, diffOffset, diffRecord, diffInRecord, null);
     }
 
     /** 콘솔 화면이 읽는 기계용 리포트. */
@@ -115,7 +146,22 @@ public final class Compare {
                     .append(",\"cobolSha256\":").append(q(r.cobolHash())).append(",\"javaSha256\":").append(q(r.javaHash()))
                     .append(",\"same\":").append(r.same()).append(",\"diffRecord\":").append(r.diffRecord())
                     .append(",\"diffOffsetInRecord\":").append(r.diffOffsetInRecord()).append(",\"diffFileOffset\":")
-                    .append(r.diffOffset()).append(",\"detail\":").append(q(r.detail())).append('}');
+                    .append(r.diffOffset()).append(",\"detail\":").append(q(r.detail()));
+            RecordDiff.Summary m = r.summary();
+            if (m != null) {
+                sb.append(",\"classes\":{\"same\":").append(m.same()).append(",\"partial\":").append(m.partial()).append(",\"allowed\":")
+                        .append(m.allowed()).append(",\"cobolOnly\":").append(m.cobolOnly()).append(",\"javaOnly\":").append(m.javaOnly())
+                        .append("},\"fields\":[");
+                List<RecordDiff.FieldStat> fs = m.fields().subList(0, Math.min(20, m.fields().size()));
+                for (int i = 0; i < fs.size(); i++) {
+                    RecordDiff.FieldStat f = fs.get(i);
+                    sb.append(i == 0 ? "" : ",").append("{\"field\":").append(q(f.field())).append(",\"count\":").append(f.count())
+                            .append(",\"firstRecord\":").append(f.firstRecord()).append(",\"cobol\":").append(q(f.first().cobol()))
+                            .append(",\"java\":").append(q(f.first().java())).append('}');
+                }
+                sb.append(']');
+            }
+            sb.append('}');
         }
         return sb.append("]}\n").toString();
     }

@@ -14,6 +14,14 @@
     : `${r.missing ? `MISSING=${r.missing} ` : ''}./scripts/verify.sh ${r.program} ${r.dataset} ${r.inputDir || '<입력 폴더>'}`;
   const javaClass = (id) => id.charAt(0) + id.slice(1).toLowerCase().replace(/[-_]/g, '');
   const driverName = (path) => path.split('/').pop().replace(/\.[^.]*$/, '').toUpperCase();
+  // 증거 스냅샷 상태 (RunEvidence): 판정이 기대는 원본·데이터·런타임이 지금도 같은가
+  const EVIDENCE = {
+    fresh: { cls: 'ok', label: '유효', tip: '원본·카피북·데이터셋·런타임이 실행 때와 같습니다' },
+    stale: { cls: 'warn', label: '다시 확인 필요', tip: '실행 뒤 원본·카피북·데이터셋이나 c2j 런타임이 바뀌었습니다' },
+    tampered: { cls: 'err', label: '기록 변경됨', tip: '실행 기록이나 증거 파일이 실행 뒤에 바뀌었습니다' },
+    none: { cls: 'mute', label: '스냅샷 없음', tip: '증거 스냅샷을 남기기 전 형식의 실행입니다. 다시 실행하면 생깁니다' },
+  };
+  App.evidenceBadge = (state) => { const e = EVIDENCE[state] || EVIDENCE.none; return `<span class="badge ${e.cls}" title="${esc(e.tip)}">${esc(e.label)}</span>`; };
 
   // ---------------------------------------------------------------- 목록
   App.views.runs = async (main, params, query, alive) => {
@@ -43,7 +51,7 @@
         </div>
         ${list.length ? `
         <div class="table-wrap"><table class="t">
-          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
+          <thead><tr><th>프로그램</th><th class="hide-sm">CALL 대상</th><th>데이터셋</th><th class="hide-lg">데이터셋 설명</th><th>판정</th><th class="hide-sm">증거</th><th class="r hide-sm">일치 산출물</th><th class="hide-lg">산출물 파일</th><th class="r hide-sm">비교 레코드</th><th class="hide-sm">승인 상태</th><th class="hide-sm">실행 시각</th><th><span class="vh">상세</span></th></tr></thead>
           <tbody>${list.map((r) => { const subs = (r.subprograms || []).join(' · '); const note = App.datasetNote(r.dataset); const names = r.artifactNames.join(' · '); return `
             <tr>
               <td class="nowrap"><a class="prog" href="#/runs/${esc(r.program)}/${esc(r.dataset)}">${esc(r.program)}</a></td>
@@ -51,6 +59,7 @@
               <td class="nowrap">${esc(App.dataset(r.dataset))}</td>
               <td class="hide-lg ell" ${note ? `title="${esc(note)}"` : ''}>${note ? esc(note) : '<span class="sub">—</span>'}</td>
               <td class="nowrap">${r.allSame ? `<span class="badge ok">${icon('check')}통과</span>` : `<span class="badge err">${icon('x')}불일치</span>`}</td>
+              <td class="hide-sm nowrap">${App.evidenceBadge(r.evidence)}</td>
               <td class="r num hide-sm">${n(r.sameArtifacts)}/${n(r.artifacts)}</td>
               <td class="hide-lg mono ell" title="${esc(names)}">${esc(names)}</td>
               <td class="r hide-sm">${n(r.records)}</td>
@@ -89,6 +98,7 @@
           <span class="gate-label">동등성 판정</span>
           <span class="gate-state">${icon(r.allSame ? 'check' : 'x')}${r.allSame ? '통과' : '불일치'}</span>
           <span class="gate-sub">${r.allSame ? `산출물 ${n(arts.length)}개 모두 바이트 단위로 같습니다` : `산출물 ${n(arts.length)}개 중 ${n(failed.length)}개가 다릅니다`}<br>비교 레코드 <span class="num">${n(recTotal)}</span>개</span>
+          ${!r.allSame && r.coveredByRules ? `<span class="badge info" style="margin-top:8px">${icon('filter')}승인된 비교 예외로 통과</span>` : ''}
         </div>
         <div class="prints">${arts.map((a) => `
           <div class="print">
@@ -106,7 +116,15 @@
       <div class="alert err" style="margin-top:12px">${icon('alert')}<div>
         <b>${esc(a.file)} — ${a.diffRecord > 0 ? `${n(a.diffRecord)}번째 레코드의 ${n(a.diffOffsetInRecord + 1)}번째 바이트부터 다릅니다` : '한쪽 산출물이 없습니다'}</b>
         <p>원본 ${n(a.records)}건 · 변환본 ${n(a.javaRecords)}건 (파일 위치 ${n(a.diffFileOffset)})</p>
+        ${classChips(a.classes)}
+        ${fieldTable(a)}
         <div style="margin-top:8px"><button class="btn sm" type="button" data-jump="${esc(a.file)}">해당 레코드 보기</button></div></div></div>`).join('')}
+
+      ${divergenceCard(r.divergence, r.program)}
+      ${evidenceCard(r.evidence)}
+      ${App.coverageCard(r.coverage, r.program, '이 데이터셋')}
+      ${App.threewayCard(r)}
+      ${boundaryCard(r.boundary, r.program)}
 
       <div class="grid-2" style="margin-top:16px">
         <section class="card"><div class="card-head"><h2>실행 조건</h2></div><div class="card-body">
@@ -161,7 +179,11 @@
       } else {
         recs.innerHTML = `<div class="recs">${d.rows.map((row) => row.same
           ? `<div class="rec same"><span class="rn">${n(row.n)}</span><span class="rs">같음</span><span class="rt">${esc(row.cobol)}</span></div>`
-          : `<div class="rec diff"><span class="rn">${n(row.n)}</span><span class="rs">원본</span><span class="rt">${markAt(row.cobol, row.diffAt)}</span><span class="rs">변환본</span><span class="rt j">${markAt(row.java, row.diffAt)}</span></div>`).join('')}</div>`;
+          : `<div class="rec diff ${row.cls === 'allowed' ? 'allowed' : ''}"><span class="rn">${n(row.n)}</span><span class="rs">원본</span><span class="rt">${markAt(row.cobol, row.diffAt)}</span><span class="rs">변환본</span><span class="rt j">${markAt(row.java, row.diffAt)}</span>${recFields(row)}</div>`).join('')}</div>`;
+        recs.querySelectorAll('[data-propose]').forEach((b) => b.addEventListener('click', () => App.proposeRule({
+          program: r.program, file: state.file, field: b.dataset.propose, numeric: b.dataset.numeric === '1',
+          onDone: () => App.toast('비교 규칙을 제안했습니다. 비교 규칙 화면에서 승인되면 반영됩니다.'),
+        })));
       }
       const end = Math.min(d.from + d.rows.length, d.matching);
       foot.innerHTML = `<span>${d.matching ? `${n(d.from + 1)}–${n(end)}` : '0'} / ${n(d.matching)}${state.onlyDiff ? ` (전체 ${n(d.total)}개 중 다른 레코드)` : '개 레코드'}${d.recLen ? ` · 레코드 길이 ${n(d.recLen)}` : ' · 줄 단위'}</span>
@@ -186,6 +208,137 @@
     }));
     load();
   };
+
+  const CLS = [['same', '완전 일치', 'ok'], ['partial', '부분 일치', 'err'], ['allowed', '승인된 예외', 'info'], ['cobolOnly', '원본에만', 'warn'], ['javaOnly', '변환본에만', 'warn']];
+  function classChips(c) {
+    if (!c) return '';
+    return `<div class="cls-chips" aria-label="레코드 분류">${CLS.filter(([k]) => k === 'same' || c[k]).map(([k, label, cls]) => `<span class="cls-chip ${cls}"><span>${label}</span><b class="num">${n(c[k])}</b></span>`).join('')}</div>`;
+  }
+  function fieldTable(a) {
+    if (!a.fields || !a.fields.length) return '';
+    return `<div class="table-wrap fld-wrap"><table class="t fld-t">
+      <thead><tr><th>${a.layout ? '필드' : '단위'}</th><th class="r">다른 레코드</th><th class="r hide-sm">처음</th><th>원본</th><th>변환본</th><th class="hide-sm">예외</th></tr></thead>
+      <tbody>${a.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="r num">${n(f.count)}</td><td class="r num hide-sm">${n(f.firstRecord)}</td>
+        <td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
+        <td class="hide-sm nowrap">${f.allowed ? `<span class="badge info">${n(f.allowed)}건 허용</span>` : '<span class="sub">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${a.layout ? '' : `<p class="sub" style="margin:6px 0 0">${a.recLen ? '이 파일은 카피북 레코드 배치를 만들 수 없어(OCCURS·REDEFINES) 레코드 전체로 비교합니다.' : '줄 단위 산출물이라 줄 전체로 비교합니다.'}</p>`}`;
+  }
+  function recFields(row) {
+    if (!row.fields || !row.fields.length) return '';
+    const can = App.canProposeRule();
+    // 줄 단위 산출물: 필드 표가 레코드를 되풀이하므로 판정과 규칙 제안만 한 줄로
+    if (row.fields.length === 1 && row.fields[0].field === '줄') {
+      const f = row.fields[0];
+      if (!f.allowedBy && !(can && !f.masked)) return '';
+      return `<div class="rec-fields rec-line">${f.allowedBy ? `<span class="badge info" title="승인된 비교 규칙">예외 ${esc(f.allowedBy)}</span>` : ''}
+        ${can && !f.allowedBy && !f.masked ? `<button class="btn sm" type="button" data-propose="줄" data-numeric="0">규칙 제안</button>` : ''}</div>`;
+    }
+    return `<div class="rec-fields"><table class="t fld-t">
+      <thead><tr><th>필드</th><th>원본</th><th>변환본</th><th class="r hide-sm">차이</th><th>판정</th>${can ? '<th><span class="vh">규칙</span></th>' : ''}</tr></thead>
+      <tbody>${row.fields.map((f) => `<tr><td class="mono nowrap">${esc(f.field)}</td><td class="mono ell" title="${esc(f.cobol)}">${esc(f.cobol)}</td><td class="mono ell j" title="${esc(f.java)}">${esc(f.java)}</td>
+        <td class="r num hide-sm">${f.delta != null ? esc(f.delta) : '<span class="sub">—</span>'}</td>
+        <td class="nowrap">${f.allowedBy ? `<span class="badge info" title="승인된 비교 규칙">예외 ${esc(f.allowedBy)}</span>` : '<span class="badge err">다름</span>'}</td>
+        ${can ? `<td class="nowrap">${f.allowedBy || f.masked ? '' : `<button class="btn sm" type="button" data-propose="${esc(f.field)}" data-numeric="${f.delta != null ? 1 : 0}">규칙 제안</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  /** 원본 커버리지 카드: 문단·문장·분기 막대와 지나지 않은 갈래. 실행 상세와 승인 화면이 같이 쓴다. */
+  App.coverageCard = (cov, program, scope) => {
+    if (!cov) {
+      return `<div class="alert" style="margin-top:12px">${icon('list')}<div><b>원본 커버리지가 없는 실행입니다</b>
+        <p>다시 실행하면 원본을 추적 모드로 한 번 더 돌려 문단·문장·분기 중 어디를 지났는지 남깁니다.</p></div></div>`;
+    }
+    const bar = (label, c) => `<div class="cov-m"><span class="cov-l">${label}</span>
+      <span class="cov-bar" role="img" aria-label="${label} ${c.pct}%"><i style="width:${Math.max(0, Math.min(100, c.pct))}%"></i></span>
+      <span class="cov-v num">${c.pct}%</span><span class="cov-n num">${n(c.hit)}/${n(c.total)}</span></div>`;
+    const b = cov.branches || {};
+    const notTaken = b.notTaken || (b.decisions || []).flatMap((d) => d.arms.filter((a) => !a.hit).map((a) => ({ line: d.line, verb: d.verb, label: a.label, armLine: a.line })));
+    const missedParas = (cov.paragraphs || {}).missed || [];
+    const shown = notTaken.slice(0, 12);
+    return `<section class="card cov-card" style="margin-top:12px" aria-label="원본 커버리지">
+      <div class="card-head"><h2>원본 커버리지 <span class="hint">${esc(scope)} 실행에서 원본 COBOL이 실제로 지난 곳 · GnuCOBOL 추적</span></h2>
+        <a class="btn sm" href="#/programs/${esc(program)}?cov=1">${icon('file')}원본에서 보기</a></div>
+      <div class="card-body">
+        <div class="cov-ms">${bar('분기', b)}${bar('문장', cov.statements)}${bar('문단', cov.paragraphs)}</div>
+        ${missedParas.length ? `<p class="cov-p">지나지 않은 문단 <span class="mono">${missedParas.map(esc).join(', ')}</span></p>` : ''}
+        ${shown.length ? `<div class="tbl-wrap"><table class="tbl cov-t" aria-label="지나지 않은 갈래">
+          <thead><tr><th>원본 줄</th><th>문장</th><th>지나지 않은 갈래</th><th>이동</th></tr></thead>
+          <tbody>${shown.map((a) => `<tr><td class="num">${n(a.line)}</td><td class="mono">${esc(a.verb)}</td><td>${esc(a.label)}</td>
+            <td><a class="btn sm" href="#/programs/${esc(program)}?line=${a.armLine || a.line}&cov=1">${a.armLine || a.line}행</a></td></tr>`).join('')}</tbody></table></div>
+          ${notTaken.length > shown.length ? `<p class="cov-p">외 ${n(notTaken.length - shown.length)}개 갈래는 원본 화면에서 확인할 수 있습니다.</p>` : ''}`
+          : `<p class="cov-p">${icon('check')}모든 갈래를 한 번 이상 지났습니다.</p>`}
+      </div></section>`;
+  };
+
+  /** 분기 경계 입력: 자동으로 만든 레코드와 그 근거(원본 조건 줄). */
+  function boundaryCard(bd, program) {
+    if (!bd || !bd.cases) return '';
+    const cases = bd.cases;
+    return `<section class="card" style="margin-top:12px" aria-label="분기 경계 입력">
+      <div class="card-head"><h2>자동으로 만든 경계 입력 <span class="hint">입력 첫 레코드에서 한 필드만 바꾼 레코드 ${n(cases.length)}건 · 원본 레코드 뒤에 붙임</span></h2></div>
+      <div class="card-body">${cases.length ? `<div class="table-wrap"><table class="t bd-t">
+        <thead><tr><th class="r">레코드</th><th>필드</th><th>넣은 값</th><th>근거</th><th>원본 조건</th></tr></thead>
+        <tbody>${cases.map((c) => `<tr><td class="r num">${n(c.record)}</td><td class="mono nowrap">${esc(c.field)}</td>
+          <td class="nowrap"><code class="bd-v" title="공백은 · 로 표시">${esc(c.value).replace(/ /g, '·')}</code></td><td>${esc(c.reason)}</td>
+          <td class="nowrap"><a class="btn sm" href="#/programs/${esc(program)}?line=${c.line}">${n(c.line)}행</a></td></tr>`).join('')}</tbody></table></div>
+        <p class="cov-p">여러 필드를 함께 바꿔야 하는 조건, 인덱스 파일 쪽 데이터를 바꿔야 하는 갈래, 계산 결과에 대한 조건은 자동으로 만들지 않습니다.</p>`
+        : '<p class="cov-p">입력 필드를 상수와 비교하는 조건을 찾지 못해 만든 레코드가 없습니다.</p>'}</div></section>`;
+  }
+
+  /** 처음 갈라진 곳: 실행 경로가 갈라진 문장, 또는 같은 경로에서 첫 차이 레코드를 쓴 문장. */
+  function divergenceCard(dv, program) {
+    if (!dv) return '';
+    const at = (x) => x ? `<a class="mono" href="#/programs/${esc(program)}?line=${x.line}">${n(x.line)}행 ${esc(x.verb)}</a>${x.paragraph ? ` <span class="sub">${esc(x.paragraph)}</span>` : ''}` : '<span class="sub">실행 끝</span>';
+    let head;
+    let body;
+    if (!dv.pathSame) {
+      head = `실행 경로가 ${n(dv.index)}번째 문장에서 갈라졌습니다${dv.paragraph ? ` — 문단 <span class="mono">${esc(dv.paragraph)}</span>` : ''}`;
+      body = `<dl class="kv dv-kv">
+          <dt>바로 앞 (같음)</dt><dd>${at(dv.last)}</dd>
+          <dt>원본 다음</dt><dd>${at(dv.cobol)}</dd>
+          <dt>변환본 다음</dt><dd class="dv-j">${at(dv.java)}</dd>
+          <dt>실행한 문장 수</dt><dd class="num">원본 ${n(dv.cobolSteps)} · 변환본 ${n(dv.javaSteps)}</dd>
+        </dl>
+        <p class="cov-p">조건 판정이나 반복 횟수가 이 문장 직전에서 달라졌습니다. 바로 앞 문장의 조건과 그 조건이 읽는 필드부터 확인하세요.</p>`;
+    } else {
+      const p = dv.producer;
+      head = p ? `실행 경로는 같고, 첫 차이 레코드는 <span class="mono">${esc(p.paragraph || '')}</span>의 ${n(p.line)}행 ${esc(p.verb)}가 썼습니다`
+        : '실행 경로는 끝까지 같습니다';
+      body = `<dl class="kv dv-kv">
+          <dt>첫 차이</dt><dd><span class="mono">${esc((dv.firstDiff || {}).file || '')}</span> ${n((dv.firstDiff || {}).record || 0)}번째 레코드</dd>
+          ${p ? `<dt>쓴 문장</dt><dd>${at(p)} <span class="sub">(이 산출물을 쓰는 ${n(p.nth)}번째 실행)</span></dd>` : ''}
+          <dt>실행한 문장 수</dt><dd class="num">원본·변환본 모두 ${n(dv.cobolSteps)}</dd>
+        </dl>
+        <p class="cov-p">흐름은 같고 값이 다릅니다. 이 문장이 내보내는 필드의 PIC·부호·편집 변환을 확인하세요.</p>`;
+    }
+    return `<section class="card dv-card" style="margin-top:12px" aria-label="처음 갈라진 곳">
+      <div class="card-head"><h2>처음 갈라진 곳 <span class="hint">원본·변환본이 실행한 원본 문장 순서를 맞춘 결과</span></h2></div>
+      <div class="card-body"><p class="dv-head">${head}</p>${body}</div></section>`;
+  }
+
+  function evidenceCard(ev) {
+    if (!ev) return '';
+    const state = ev.state || 'none';
+    if (state === 'none') {
+      return `<div class="alert" style="margin-top:12px">${icon('hash')}<div><b>증거 스냅샷이 없는 실행입니다</b>
+        <p>원본·카피북·데이터셋·런타임 해시를 묶은 스냅샷은 다시 실행하면 남습니다. 그 전까지는 소스가 바뀌어도 이 기록에 표시되지 않습니다.</p></div></div>`;
+    }
+    const c = ev.counts || {};
+    const reasons = ev.reasons || [];
+    const tc = ev.toolchain || {};
+    const rt = tc['runtime/src/main/java'] || {};
+    return `<section class="card ev-card ${state}" style="margin-top:12px" aria-label="증거 스냅샷">
+      <div class="card-head"><h2>증거 스냅샷 <span class="hint">이 판정이 기대는 파일의 SHA-256 · ${App.time(ev.createdAt)}</span></h2>${App.evidenceBadge(state)}</div>
+      <div class="card-body">
+        ${reasons.length ? `<ul class="ev-reasons">${reasons.map((x) => `<li class="${x.severity === 'tampered' ? 'err' : 'warn'}">${icon('alert')}<span>${esc(x.text)}</span><code>${esc(x.path)}</code></li>`).join('')}</ul>` : ''}
+        <dl class="kv ev-kv">
+          <dt>원본</dt><dd>COBOL·드라이버·스텁 ${n(c.sources || 0)}개 · 카피북 ${n(c.copybooks || 0)}개</dd>
+          <dt>데이터</dt><dd>데이터셋 파일 ${n(c.datasetFiles || 0)}개 · 실행 입력 ${n(c.inputs || 0)}개 · 생성 Java ${n(c.java || 0)}개</dd>
+          <dt>c2j 런타임</dt><dd><code title="${esc(rt.recorded || '')}">${esc((rt.recorded || '').slice(0, 16))}</code> ${rt.same ? '<span class="sub">지금과 같음</span>' : '<span class="sub" style="color:var(--warn-text,#ad6800)">지금과 다름</span>'}</dd>
+          <dt>GnuCOBOL 이미지</dt><dd><code>${esc((ev.gnucobolImage || '—').replace('sha256:', '').slice(0, 16))}</code>${ev.options ? ` · 옵션 <span class="mono">${esc(ev.options)}</span>` : ''}</dd>
+          <dt>봉인</dt><dd><code title="${esc(ev.seal || '')}">${esc((ev.seal || '').slice(0, 16))}</code> ${ev.sealOk ? '<span class="sub">내용과 맞음</span>' : '<span class="sub" style="color:var(--err)">내용과 다름</span>'}</dd>
+        </dl>
+      </div></section>`;
+  }
 
   function markAt(text, at) {
     if (text == null) return '<span style="color:var(--text-3);font-family:var(--font)">(레코드 없음)</span>';

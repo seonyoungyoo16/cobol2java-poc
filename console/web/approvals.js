@@ -118,6 +118,8 @@
                 <td class="r num">${r.sameArtifacts}/${r.artifacts}</td>
                 <td class="hide-sm mono" title="${esc(so.cobolSha256 || '')}">${B.short(so.cobolSha256, 16)}</td><td class="hide-sm nowrap">${B.fmt(r.generatedAt)}</td></tr>`; }).join('')}</tbody></table></div>`
               : `<div class="empty sm"><p>현재 변환본으로 실행한 검증이 없습니다. 동등성 검증을 실행한 뒤 승인을 요청하세요.</p></div>`}</section>
+          ${App.riskCard(d.risk, d.id)}
+          ${d.state === 'blocked' ? '' : App.captureCard(d.id)}
         </div>
         <div class="stack">
           <section class="card act-card"><div class="card-head"><h2>내 처리</h2><span class="hint">${esc(me.name)} · ${esc(me.roleLabel)}</span></div>${actionCard}</section>
@@ -130,16 +132,19 @@
         </div>
       </div>`}`;
     main.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => openAction(d, runs.length, b.dataset.act)));
+    App.mountCapture(main, d.id);
   };
 
   function openAction(d, runCount, act) {
     const id = d.id;
     const sha = B.short(d.current.javaSha, 12);
     const title = { request: '승인 요청', review: '검토 완료', approve: '이관 승인', reject: '반려' }[act];
+    const high = d.risk ? d.risk.high : 0;
     const checklist = act === 'review' ? `<fieldset class="field"><legend>검토 확인 항목</legend>
         <label class="check"><input type="checkbox" name="c1">검증 데이터가 정상·경계·오류 경로를 포함한다</label>
         <label class="check"><input type="checkbox" name="c2">모든 산출물이 원본과 같음을 해시로 확인했다</label>
-        <label class="check"><input type="checkbox" name="c3">AI 검토 의견을 확인하고 필요한 조치를 했다</label></fieldset>` : '';
+        <label class="check"><input type="checkbox" name="c3">AI 검토 의견을 확인하고 필요한 조치를 했다</label>
+        ${high ? `<label class="check"><input type="checkbox" name="c4">높음 위험 규칙 ${n(high)}건을 하나씩 확인하고 검증 데이터가 그 경로를 지나는지 봤다</label>` : ''}</fieldset>` : '';
     const lead = {
       request: `<span class="mono">${esc(id)}</span> 현재 버전(변환본 <span class="mono">${sha}</span>)과 검증 ${runCount}건으로 검토를 요청합니다.`,
       review: `<span class="mono">${esc(id)}</span> 검토를 마치면 승인자에게 넘어갑니다.`,
@@ -153,10 +158,10 @@
         ${App.reauthField()}`,
       onSubmit: async (f) => {
         const c = f.comment.value.trim();
-        if (act === 'review' && !(f.c1.checked && f.c2.checked && f.c3.checked)) return '검토 확인 항목을 모두 확인해야 검토를 마칠 수 있습니다.';
+        if (act === 'review' && !(f.c1.checked && f.c2.checked && f.c3.checked && (!f.c4 || f.c4.checked))) return '검토 확인 항목을 모두 확인해야 검토를 마칠 수 있습니다.';
         if (act === 'reject' && c.length < 10) return '반려 사유를 10자 이상 적어 주세요.';
         if (!c) return '의견을 적어 주세요.';
-        const checks = act === 'review' ? [f.c1.checked, f.c2.checked, f.c3.checked] : [];
+        const checks = act === 'review' ? [f.c1.checked, f.c2.checked, f.c3.checked, ...(f.c4 ? [f.c4.checked] : [])] : [];
         try {
           await App.api(`/api/approvals/${encodeURIComponent(id)}/${act}`, { method: 'POST', json: { comment: c, password: f.pw.value, checks } });
         } catch (e) {

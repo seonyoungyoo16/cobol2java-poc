@@ -49,6 +49,13 @@ public final class JavaGenerator {
     private final StringBuilder body = new StringBuilder();
     private int indent;
     private int tmp;
+    /** 실행 추적 호출을 넣는다 (검증 하네스의 "처음 갈라진 곳" 전용 빌드. 납품 Java 에는 넣지 않는다). */
+    private boolean trace;
+
+    public JavaGenerator traced(boolean on) {
+        this.trace = on;
+        return this;
+    }
 
     public JavaGenerator(CobolProgramModel m, String pkg) {
         this.m = m;
@@ -362,6 +369,11 @@ public final class JavaGenerator {
     }
 
     private String keySpec(FileDef f, String keyName, boolean dup) {
+        if (keyName == null) {
+            // SELECT 절의 키 표기를 읽지 못함 (예: NIST IX104A 의 "RECORD IX-FS2-KEY"). 멈추지 않고 진단으로 거부한다
+            errors.add(f.at.where() + " [FILE] RECORD KEY of file " + f.name + " is missing or not in a supported form");
+            return "new KeySpec(0, 0, false)";
+        }
         DataItem k = null;
         for (DataItem r : f.records) {
             k = findIn(r, keyName);
@@ -775,6 +787,9 @@ public final class JavaGenerator {
 
     private void stmt(Stmt s) {
         line("// " + s.at().where() + " " + s.at().text());
+        if (trace && !(s instanceof Sentence)) {
+            line("Trace.at(\"" + s.at().file() + "\", " + s.at().line() + ", \"" + s.at().text().toUpperCase(java.util.Locale.ROOT) + "\");");
+        }
         switch (s) {
             case Move mv -> {
                 StringBuilder sb = new StringBuilder("Cob.move(").append(operand(mv.source()));

@@ -46,9 +46,12 @@ public final class Server {
         this.ws = ws;
         this.assistant = assistant;
         this.gov = gov;
+        CompareRules rules = new CompareRules(gov);
+        ws.withRules(rules::approved);
         Approvals approvals = new Approvals(gov, ws);
+        rules.withApprovals(approvals);
         approvals.sync();
-        this.govApi = new GovApi(gov, approvals, new Evidence(gov, approvals));
+        this.govApi = new GovApi(gov, approvals, new Evidence(gov, approvals), rules);
         this.web = web.toAbsolutePath().normalize();
         this.http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         http.createContext("/api/", this::api);
@@ -313,8 +316,18 @@ public final class Server {
             exportGraph(ex, s, q.getOrDefault("format", "cypher"));
             return GovApi.SENT;
         }
+        if (seg.length == 1 && seg[0].equals("nist")) {
+            return ws.nist();
+        }
         if (seg.length == 1 && seg[0].equals("overview")) {
             return ws.overview();
+        }
+        if (seg.length == 3 && seg[0].equals("programs") && seg[2].equals("capture")) {
+            return ws.capture(seg[1], q.get("member"), q.get("step"), q.get("hlq"), q.get("codepage"));
+        }
+        if (seg.length == 3 && seg[0].equals("programs") && seg[2].equals("capture.zip")) {
+            captureZip(ex, s, seg[1], q);
+            return GovApi.SENT;
         }
         if (seg.length == 2 && seg[0].equals("programs")) {
             Map<String, Object> p = ws.program(seg[1]);
@@ -406,6 +419,35 @@ public final class Server {
     }
 
     /** Neo4j 내보내기: cypher(붙여 넣어 실행) 또는 zip(LOAD CSV 용 CSV 2개와 스크립트). 감사 기록에 남긴다. */
+    /** 운영 데이터 수집 폴더(zip): 실행 전·뒤 JCL, FTP 명령, 수집 목록, 레코드 배치. 내려받기는 감사 기록에 남긴다. */
+    @SuppressWarnings("unchecked")
+    private void captureZip(HttpExchange ex, Governance.Session s, String id, Map<String, String> q) throws IOException {
+        Map<String, Object> c = ws.capture(id, q.get("member"), q.get("step"), q.get("hlq"), q.get("codepage"));
+        Map<String, String> files = (Map<String, String>) c.get("files");
+        if (files == null) {
+            throw new Workspace.NotFound("이 프로그램을 실행하는 Job JCL 이 없습니다: " + id);
+        }
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(bo)) {
+            for (Map.Entry<String, String> f : files.entrySet()) {
+                z.putNextEntry(new java.util.zip.ZipEntry(f.getKey()));
+                z.write(f.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
+        }
+        byte[] body = bo.toByteArray();
+        String name = "paritas-capture-" + id + "-" + c.get("job") + "-" + c.get("step") + ".zip";
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("member", c.get("member"));
+        d.put("step", c.get("step"));
+        d.put("hlq", c.get("hlq"));
+        d.put("datasets", ((List<?>) c.get("dds")).size());
+        d.put("sha256", AuditLog.sha256(body));
+        gov.record(s, "CAPTURE_JCL_DOWNLOADED", id, d);
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + name + "\"");
+        send(ex, 200, "application/zip", body);
+    }
+
     private void exportGraph(HttpExchange ex, Governance.Session s, String format) throws IOException {
         c2j.conv.DepGraph g = ws.graph();
         byte[] body;

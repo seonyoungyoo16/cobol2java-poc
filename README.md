@@ -107,6 +107,17 @@ python samples/taxe/tools/make_data.py   # vendor/taxe-fonciere/src 카피북 �
 APP=samples/taxe SUBSRC=vendor/taxe-fonciere/src SUBS="CTXTA3B CTXTA3N EFITA3B8 EFITA3N8 EFITAUX2" \
   OPTIONS="SSRANGE=NO" ./scripts/verify.sh TFBATCH basic samples/taxe/data/ASCII
 
+# 3-6) 분기 경계 입력: 원본 조건의 비교 상수·88 값·없는 키로 레코드를 만들어 붙이고 검증 (docs/spec/verification-depth.md)
+./scripts/boundary.sh CBTRN02C            # → out/verify/CBTRN02C/boundary/ (boundary.json, coverage.json)
+
+# 3-7) 운영(z/OS) 3자 비교: 수집 JCL 만들기 → 운영에서 실행 전·뒤 스냅샷 → 들여와 운영·원본·변환본 비교
+java -cp build/converter c2j.conv.Main capture-jcl --src vendor/carddemo/app/cbl/CBTRN02C.cbl \
+  --copy vendor/carddemo/app/cpy --jcl vendor/carddemo/app/jcl/POSTTRAN.jcl --out cap
+FIXED_TIME="<운영 실행 시각>" ./scripts/zos-verify.sh CBTRN02C cap   # → out/verify/CBTRN02C/zos/threeway.json
+
+# 3-8) NIST COBOL85 회귀 지표 (vendor/nist/newcob.val.tar.gz 반입 필요, docs/spec/verification-depth.md 8절)
+./scripts/nist.sh                         # → out/nist/nist.json, 콘솔 "NIST 회귀"
+
 # 4) 인벤토리 분석
 java -cp build/converter c2j.conv.Main inventory \
   --src vendor/carddemo/app/cbl/CB*.cbl vendor/carddemo/app/cbl/CB*.CBL \
@@ -152,6 +163,13 @@ java -cp build/converter c2j.conv.Main convert \
   쓰는 순서: `out/governance/governance.properties`의 `ai.hosts`에 `127.0.0.1` 추가 → 콘솔 다시 시작 → `./scripts/ai-gateway.sh` → 보안관리자가 AI 외부 전송 정책의 게이트웨이 주소를 `http://127.0.0.1:8791/anthropic`으로 변경. https가 아닌 주소는 같은 PC(127.0.0.1·localhost)일 때만 받는다.
 - AI 의견은 참고용이다. 반영한 코드는 동등성 검증을 다시 통과해야 한다.
 - 구현: 의존성 없는 프로젝트라 공식 Java SDK 대신 JDK `java.net.http`로 Messages API(`/v1/messages`, `anthropic-version: 2026-10-21`)를 직접 호출한다.
+
+## 검증 깊이
+
+검증 실행마다 증거 해시(`evidence.json`), 필드 단위 차이와 승인된 비교 예외·마스킹, 원본 문단·문장·분기 커버리지(`coverage.json`),
+불일치일 때 처음 갈라진 문장(`divergence.json`)을 남긴다. 소스에는 정적 위험 규칙 26종(인벤토리 "위험" 열)을 걸고,
+분기 경계 입력 자동 생성, 운영(z/OS) 데이터 수집·3자 비교, NIST COBOL85 회귀 지표(모듈별 같음·다름·거부)를 더했다. 설명과 확인 범위: [docs/spec/verification-depth.md](docs/spec/verification-depth.md),
+규칙 목록: [docs/spec/risk-rules.md](docs/spec/risk-rules.md).
 
 ## 전환 아키텍처 검토 문서
 
