@@ -76,15 +76,26 @@ public final class Ast {
     public record Move(Expr source, List<Ref> targets, Token at) implements Stmt {
     }
 
-    public record Target(Ref ref, boolean rounded) {
+    /**
+     * 산술 받는 항목. mode 는 ROUNDED MODE IS 뒤 이름(NEAREST-EVEN 등), ROUNDED 만 쓰면 null(= NEAREST-AWAY-FROM-ZERO).
+     * harness/probes/arith/RNDMODE.cbl 로 GnuCOBOL 3.1.2 동작 실측.
+     */
+    public record Target(Ref ref, boolean rounded, String mode) {
+        public Target(Ref ref, boolean rounded) {
+            this(ref, rounded, null);
+        }
     }
 
-    public record Compute(List<Target> targets, Expr value, Token at) implements Stmt {
+    /** ON SIZE ERROR / NOT ON SIZE ERROR 구. 없는 쪽은 null. */
+    public record SizeError(List<Stmt> onError, List<Stmt> notOnError) {
+    }
+
+    public record Compute(List<Target> targets, Expr value, SizeError size, Token at) implements Stmt {
     }
 
     /** ADD/SUBTRACT/MULTIPLY/DIVIDE. giving이 비어 있으면 targets에 누적. */
     public record Arith(String verb, List<Expr> operands, List<Target> targets, List<Target> giving, Expr byOrInto,
-                        Token at) implements Stmt {
+                        SizeError size, Token at) implements Stmt {
     }
 
     public record If(Cond cond, List<Stmt> then, List<Stmt> otherwise, Token at) implements Stmt {

@@ -785,14 +785,21 @@ public final class JavaGenerator {
             }
             case Compute c -> {
                 String v = num(c.value());
-                if (c.targets().size() == 1) {
-                    Target t = c.targets().get(0);
-                    line("Cob.compute(" + numTarget(t.ref()) + ", " + v + ", " + t.rounded() + ");");
+                String se = sizeFlag(c.size());
+                if (se != null) {
+                    String tv = "t" + (++tmp);
+                    line("BigDecimal " + tv + " = Cob.sized(() -> " + v + ");");
+                    for (Target t : c.targets()) {
+                        line(se + " |= Cob.sizeCompute(" + numTarget(t.ref()) + ", " + tv + ", " + roundingMode(t) + ");");
+                    }
+                    sizeBranches(se, c.size());
+                } else if (c.targets().size() == 1) {
+                    store(c.targets().get(0), numTarget(c.targets().get(0).ref()), v, null);
                 } else {
                     String tv = "t" + (++tmp);
                     line("BigDecimal " + tv + " = " + v + ";");
                     for (Target t : c.targets()) {
-                        line("Cob.compute(" + numTarget(t.ref()) + ", " + tv + ", " + t.rounded() + ");");
+                        store(t, numTarget(t.ref()), tv, null);
                     }
                 }
             }
@@ -938,53 +945,128 @@ public final class JavaGenerator {
         for (int i = 1; i < ops.size(); i++) {
             sum = sum + ".add(" + ops.get(i) + ")";
         }
+        String se = sizeFlag(a.size());
         switch (a.verb()) {
             case "ADD" -> {
                 if (a.giving().isEmpty()) {
                     for (Target t : a.targets()) {
-                        line("Cob.add(" + sum + ", " + numTarget(t.ref()) + ", " + t.rounded() + ");");
+                        String tt = numTarget(t.ref());
+                        if (se == null && t.mode() == null) {
+                            line("Cob.add(" + sum + ", " + tt + ", " + t.rounded() + ");");
+                        } else {
+                            store(t, tt, "Cob.v(" + tt + ").add(" + sum + ")", se);
+                        }
                     }
                 } else {
                     String total = a.byOrInto() == null ? sum : sum + ".add(" + num(a.byOrInto()) + ")";
-                    giving(a.giving(), total);
+                    giving(a.giving(), total, se);
                 }
             }
             case "SUBTRACT" -> {
                 if (a.giving().isEmpty()) {
                     for (Target t : a.targets()) {
-                        line("Cob.subtract(" + sum + ", " + numTarget(t.ref()) + ", " + t.rounded() + ");");
+                        String tt = numTarget(t.ref());
+                        if (se == null && t.mode() == null) {
+                            line("Cob.subtract(" + sum + ", " + tt + ", " + t.rounded() + ");");
+                        } else {
+                            store(t, tt, "Cob.v(" + tt + ").subtract(" + sum + ")", se);
+                        }
                     }
                 } else {
-                    giving(a.giving(), num(a.byOrInto()) + ".subtract(" + sum + ")");
+                    giving(a.giving(), num(a.byOrInto()) + ".subtract(" + sum + ")", se);
                 }
             }
             case "MULTIPLY" -> {
                 if (a.giving().isEmpty()) {
                     for (Target t : a.targets()) {
                         String tt = numTarget(t.ref());
-                        line("Cob.compute(" + tt + ", Cob.v(" + tt + ").multiply(" + sum + "), " + t.rounded() + ");");
+                        store(t, tt, "Cob.v(" + tt + ").multiply(" + sum + ")", se);
                     }
                 } else {
-                    giving(a.giving(), sum + ".multiply(" + num(a.byOrInto()) + ")");
+                    giving(a.giving(), sum + ".multiply(" + num(a.byOrInto()) + ")", se);
                 }
             }
-            case "DIVIDE_BY" -> giving(a.giving(), "Cob.div(" + sum + ", " + num(a.byOrInto()) + ")");
+            case "DIVIDE_BY" -> giving(a.giving(), "Cob.div(" + sum + ", " + num(a.byOrInto()) + ")", se);
             default -> { // DIVIDE ... INTO
                 if (a.giving().isEmpty()) {
                     for (Target t : a.targets()) {
                         String tt = numTarget(t.ref());
-                        line("Cob.compute(" + tt + ", Cob.div(Cob.v(" + tt + "), " + sum + "), " + t.rounded() + ");");
+                        store(t, tt, "Cob.div(Cob.v(" + tt + "), " + sum + ")", se);
                     }
                 } else {
-                    giving(a.giving(), "Cob.div(" + num(a.byOrInto()) + ", " + sum + ")");
+                    giving(a.giving(), "Cob.div(" + num(a.byOrInto()) + ", " + sum + ")", se);
                 }
             }
         }
+        if (se != null) {
+            sizeBranches(se, a.size());
+        }
     }
 
-    private void giving(List<Target> targets, String value) {
+    private void giving(List<Target> targets, String value, String se) {
         for (Target t : targets) {
-            line("Cob.compute(" + numTarget(t.ref()) + ", " + value + ", " + t.rounded() + ");");
+            store(t, numTarget(t.ref()), value, se);
+        }
+    }
+
+    /** 받는 항목 하나에 저장. se 가 있으면 SIZE ERROR 판정(RT-44), ROUNDED MODE 가 있으면 그 규칙(RT-43). */
+    private void store(Target t, String target, String value, String se) {
+        if (se != null) {
+            line(se + " |= Cob.sizeCompute(" + target + ", Cob.sized(() -> " + value + "), " + roundingMode(t) + ");");
+        } else if (t.mode() == null) {
+            line("Cob.compute(" + target + ", " + value + ", " + t.rounded() + ");");
+        } else {
+            line("Cob.compute(" + target + ", " + value + ", " + roundingMode(t) + ");");
+        }
+    }
+
+    /** ROUNDED MODE → java.math.RoundingMode (GnuCOBOL 3.1.2 실측, harness/probes/arith/RNDMODE.cbl). */
+    static String roundingMode(Target t) {
+        if (!t.rounded()) {
+            return "null";
+        }
+        String m = t.mode() == null ? "NEAREST-AWAY-FROM-ZERO" : t.mode();
+        return "java.math.RoundingMode." + switch (m) {
+            case "NEAREST-AWAY-FROM-ZERO" -> "HALF_UP";
+            case "NEAREST-EVEN" -> "HALF_EVEN";
+            case "NEAREST-TOWARD-ZERO" -> "HALF_DOWN";
+            case "AWAY-FROM-ZERO" -> "UP";
+            case "TOWARD-GREATER" -> "CEILING";
+            case "TOWARD-LESSER" -> "FLOOR";
+            case "TRUNCATION" -> "DOWN";
+            default -> throw new IllegalStateException("ROUNDED MODE " + m);
+        };
+    }
+
+    /** SIZE ERROR 구가 있으면 판정 변수를 선언하고 이름을 돌려준다. */
+    private String sizeFlag(SizeError size) {
+        if (size == null) {
+            return null;
+        }
+        String se = "se" + (++tmp);
+        line("boolean " + se + " = false;");
+        return se;
+    }
+
+    private void sizeBranches(String se, SizeError size) {
+        if (size.onError() != null) {
+            line("if (" + se + ") {");
+            indent++;
+            stmts(size.onError());
+            indent--;
+            if (size.notOnError() != null) {
+                line("} else {");
+                indent++;
+                stmts(size.notOnError());
+                indent--;
+            }
+            line("}");
+        } else {
+            line("if (!" + se + ") {");
+            indent++;
+            stmts(size.notOnError());
+            indent--;
+            line("}");
         }
     }
 
@@ -1327,6 +1409,10 @@ public final class JavaGenerator {
         if (fn.name().equals("INTEGER-OF-DATE") && fn.args().size() == 1) {
             return "Cob.integerOfDate(" + num(fn.args().get(0)) + ")";
         }
+        // RT-45
+        if (fn.name().equals("ORD") && fn.args().size() == 1) {
+            return "Cob.ord(" + operand(fn.args().get(0)) + ")";
+        }
         errors.add("[FUNCTION] FUNCTION " + fn.name() + " is not supported");
         return "null";
     }
@@ -1345,7 +1431,8 @@ public final class JavaGenerator {
                 default -> "Cob.pow(" + num(b.left()) + ", " + num(b.right()) + ")";
             };
             case Neg n -> num(n.inner()) + ".negate()";
-            case Func fn when fn.name().equals("MOD") || fn.name().equals("INTEGER-OF-DATE") -> func(fn);
+            case Func fn when fn.name().equals("MOD") || fn.name().equals("INTEGER-OF-DATE")
+                    || fn.name().equals("ORD") -> func(fn);
             default -> {
                 errors.add("[EXPR] non-numeric value in arithmetic: " + e);
                 yield "BigDecimal.ZERO";

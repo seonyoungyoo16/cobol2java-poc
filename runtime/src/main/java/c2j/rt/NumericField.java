@@ -64,6 +64,20 @@ public abstract class NumericField extends Field {
         set(v.setScale(scale, RoundingMode.HALF_UP));
     }
 
+    /** ROUNDED MODE (RT-43). mode 가 null 이면 ROUNDED 없음(소수 아래 0 방향 절사). */
+    public void set(BigDecimal v, RoundingMode mode) {
+        set(mode == null ? v : v.setScale(scale, mode));
+    }
+
+    /**
+     * SIZE ERROR 판정 (RT-44): 소수 자리를 맞춘(반올림 포함) 값의 정수 상위 자리가 PIC 자릿수를 넘는가.
+     * 부호 없는 항목에 음수를 넣는 것은 SIZE ERROR 가 아니다(절댓값 저장).
+     */
+    public boolean overflows(BigDecimal v, RoundingMode mode) {
+        BigInteger u = v.setScale(scale, mode == null ? RoundingMode.DOWN : mode).unscaledValue().abs();
+        return u.compareTo(BigInteger.TEN.pow(digits)) >= 0;
+    }
+
     public void set(long v) {
         set(BigDecimal.valueOf(v));
     }
