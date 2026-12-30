@@ -26,14 +26,13 @@ import java.util.function.Consumer;
  */
 public final class Assistant {
 
-    /** 고를 수 있는 모델. */
+    /** 고를 수 있는 모델. 목록은 AI 서버 설정(AiServer)에서 오고, MODELS 는 설정 파일의 기본값이다. */
     public record Model(String id, String label, String provider, String note, String effort) {
     }
 
     static final List<Model> MODELS = List.of(
             new Model("claude-opus-5-5", "Claude Opus 5.5", "Anthropic", "정확도 우선", "high"),
             new Model("claude-sonnet-5-5", "Claude Sonnet 5.5", "Anthropic", "빠른 응답", "high"));
-    static final String DEFAULT_MODEL = "claude-opus-5-5";
     static final int MAX_TOKENS = 64000;
 
     /** 호출 중복·잘못된 입력. HTTP 409/400 으로 바뀐다. */
@@ -51,30 +50,37 @@ public final class Assistant {
     static final String DATASETS_FILE = "test-data/datasets.tsv";
 
     private final Workspace ws;
-    private final ClaudeClient claude;
+    private final LlmClient client;
+    private final AiServer server;
     private final Path dir;
     private final Path root;
     private final Set<String> running = ConcurrentHashMap.newKeySet();
 
     /** 런타임 규칙·검증 입력 설명 없이 (소스와 검증 기록만). */
-    public Assistant(Workspace ws, ClaudeClient claude, Path dir) {
-        this(ws, claude, dir, null);
+    public Assistant(Workspace ws, LlmClient client, Path dir) {
+        this(ws, client, dir, null);
     }
 
     /** root: 프로젝트 루트. RULES_FILE·DATASETS_FILE 을 여기서 읽는다. */
-    public Assistant(Workspace ws, ClaudeClient claude, Path dir, Path root) {
+    public Assistant(Workspace ws, LlmClient client, Path dir, Path root) {
+        this(ws, client, dir, root, AiServer.defaults());
+    }
+
+    /** server: 모델 목록과 답변 길이. client 가 null 이면 키가 없어 쓸 수 없는 상태다. */
+    public Assistant(Workspace ws, LlmClient client, Path dir, Path root, AiServer server) {
         this.ws = ws;
-        this.claude = claude;
+        this.client = client;
+        this.server = server;
         this.dir = dir;
         this.root = root;
     }
 
-    ClaudeClient client() {
-        return claude;
+    LlmClient client() {
+        return client;
     }
 
     public boolean available() {
-        return claude != null && dir != null;
+        return client != null && dir != null;
     }
 
     static String task(Workspace.Source s) {
@@ -95,16 +101,16 @@ public final class Assistant {
         out.put("taskLabel", taskLabel(task));
         out.put("available", available());
         if (!available()) {
-            out.put("unavailableReason", "ANTHROPIC_API_KEY 환경변수가 없어 Claude를 쓸 수 없습니다. 환경변수를 설정한 뒤 콘솔 서버를 다시 시작해 주세요.");
+            out.put("unavailableReason", server.unavailableReason());
         }
         List<Map<String, Object>> models = new ArrayList<>();
-        for (Model m : MODELS) {
+        for (Model m : server.models()) {
             Map<String, Object> mm = new LinkedHashMap<>();
             mm.put("id", m.id());
             mm.put("label", m.label());
             mm.put("provider", m.provider());
             mm.put("note", m.note());
-            mm.put("default", m.id().equals(DEFAULT_MODEL));
+            mm.put("default", m.id().equals(server.models().get(0).id()));
             models.add(mm);
         }
         out.put("models", models);
@@ -134,7 +140,7 @@ public final class Assistant {
      * {type:start} → {type:delta,text}* → {type:done,result} 또는 {type:error,message}.
      */
     public void run(String id, String modelId, Consumer<Map<String, Object>> emit) throws IOException, InterruptedException {
-        run(id, modelId, emit, claude);
+        run(id, modelId, emit, client);
     }
 
     /**
@@ -337,16 +343,16 @@ public final class Assistant {
     }
 
     /** client 로 보낸다(정책이 정한 게이트웨이 주소). */
-    public void run(String id, String modelId, Consumer<Map<String, Object>> emit, ClaudeClient client) throws IOException, InterruptedException {
+    public void run(String id, String modelId, Consumer<Map<String, Object>> emit, LlmClient client) throws IOException, InterruptedException {
         run(prepare(id), modelId, emit, client);
     }
 
     /** 미리 만든 내용(prepare)을 그대로 보낸다. 미리보기에서 확인한 해시와 같은 본문이 나간다. */
-    public void run(Prepared req, String modelId, Consumer<Map<String, Object>> emit, ClaudeClient client) throws IOException, InterruptedException {
+    public void run(Prepared req, String modelId, Consumer<Map<String, Object>> emit, LlmClient client) throws IOException, InterruptedException {
         if (!available() || client == null) {
-            throw new Rejected(503, "ANTHROPIC_API_KEY 환경변수가 없어 Claude를 쓸 수 없습니다.");
+            throw new Rejected(503, server.unavailableReason());
         }
-        Model model = MODELS.stream().filter(m -> m.id().equals(modelId)).findFirst()
+        Model model = server.models().stream().filter(m -> m.id().equals(modelId)).findFirst()
                 .orElseThrow(() -> new Rejected(400, "지원하지 않는 모델입니다: " + modelId));
         Workspace.Source s = req.source();
         String id = s.id();
@@ -357,11 +363,11 @@ public final class Assistant {
             String task = task(s);
             emit.accept(Map.of("type", "start", "model", model.id(), "modelLabel", model.label(), "task", task));
             long t0 = System.nanoTime();
-            ClaudeClient.Result r;
+            LlmClient.Result r;
             try {
-                r = client.stream(new ClaudeClient.Request(model.id(), SYSTEM, req.user(), MAX_TOKENS, model.effort()),
+                r = client.stream(new LlmClient.Request(model.id(), SYSTEM, req.user(), server.maxTokens(), model.effort()),
                         t -> emit.accept(Map.of("type", "delta", "text", t)));
-            } catch (ClaudeClient.ApiError e) {
+            } catch (LlmClient.ApiError e) {
                 emit.accept(Map.of("type", "error", "message", e.getMessage(), "reason", "api_" + e.type, "transmitted", true));
                 return;
             } catch (IOException e) {
@@ -370,8 +376,13 @@ public final class Assistant {
                 return;
             }
             if ("refusal".equals(r.stopReason())) {
-                emit.accept(Map.of("type", "error", "message", "Claude가 이 요청에 답하지 않았습니다."
+                emit.accept(Map.of("type", "error", "message", "AI가 이 요청에 답하지 않았습니다."
                         + (r.refusalCategory() != null ? " (" + r.refusalCategory() + ")" : "")));
+                return;
+            }
+            if (r.text().isBlank()) {
+                emit.accept(Map.of("type", "error", "message", "AI 서버가 빈 답변을 보냈습니다. 검토 결과로 저장하지 않았습니다."
+                        + ("max_tokens".equals(r.stopReason()) ? " 답변 최대 길이(max.tokens)를 늘려 주세요." : ""), "reason", "empty", "transmitted", true));
                 return;
             }
             Map<String, Object> rec = new LinkedHashMap<>();

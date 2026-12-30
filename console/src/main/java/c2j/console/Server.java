@@ -163,9 +163,17 @@ public final class Server {
         if (!gCobol.isEmpty() || !gJcl.isEmpty()) {
             ws.withGraphScope(new Workspace.GraphScope(gCobol.isEmpty() ? src : gCobol, gJcl, gCopy.isEmpty() ? copy : gCopy));
         }
-        ClaudeClient claude = ClaudeClient.fromEnv();
-        Governance gov = new Governance(govDir, Clock.systemUTC(), seed);
-        Server s = new Server(ws, web, port, new Assistant(ws, claude, root.resolve("out/assist"), root), gov);
+        Governance gov;
+        LlmClient ai;
+        try {
+            gov = new Governance(govDir, Clock.systemUTC(), seed);
+            ai = gov.ai.client(System::getenv);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(1);
+            return;
+        }
+        Server s = new Server(ws, web, port, new Assistant(ws, ai, root.resolve("out/assist"), root, gov.ai), gov);
         Path rootAbs = root.toAbsolutePath().normalize();
         s.withJavaMap(new JavaMap(javamap != null ? javamap : rootAbs.resolve("out/java-map/app/floorplan"),
                 List.of(bash, "scripts/java-map.sh"), rootAbs,
@@ -174,7 +182,8 @@ public final class Server {
         s.start();
         System.out.println("console ready: http://127.0.0.1:" + s.port() + "/");
         System.out.println("governance: " + govDir.toAbsolutePath().normalize() + (seed ? " (seed accounts)" : ""));
-        System.out.println(claude != null ? "AI review key: found (sending follows the AI policy)" : "AI review key: not set");
+        System.out.println("AI server: " + gov.ai.format() + ", " + String.join(", ", gov.ai.modelIds())
+                + (ai != null ? " (sending follows the AI policy)" : " (key not set: " + gov.ai.keyEnv() + ")"));
     }
 
     // ---------------------------------------------------------------- API
@@ -532,7 +541,7 @@ public final class Server {
             throw new Governance.Denied(403, "AI 외부 전송이 꺼져 있습니다. 필요하면 보안관리자에게 허용을 요청하세요.");
         }
         if (!assistant.available()) {
-            throw new Assistant.Rejected(503, "ANTHROPIC_API_KEY 환경변수가 없어 Claude를 쓸 수 없습니다.");
+            throw new Assistant.Rejected(503, gov.ai.unavailableReason());
         }
         return p;
     }
@@ -561,7 +570,7 @@ public final class Server {
         d.put("files", (long) pay.files().size());
         d.put("sha256", pay.sha256());
         gov.record(s, "AI_SENT", id, d);
-        ClaudeClient client = assistant.client().withBaseUrl(url);
+        LlmClient client = assistant.client().withBaseUrl(url);
         ex.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
@@ -576,7 +585,7 @@ public final class Server {
                     os.write((Json.write(ev) + "\n").getBytes(StandardCharsets.UTF_8));
                     os.flush();
                 } catch (IOException e) {
-                    throw ClaudeClient.closed(e);
+                    throw LlmClient.closed(e);
                 }
             }, client);
         } catch (Assistant.Rejected e) {

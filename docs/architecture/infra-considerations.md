@@ -85,7 +85,7 @@
   - 컨텍스트 길이: `OLLAMA_CONTEXT_LENGTH` 환경변수나 API `num_ctx`. 기본값은 공식 문서끼리 다르다(컨텍스트 길이 문서: VRAM에 따라 4K·32K·256K, FAQ: 4096, Modelfile 문서: 2048) → **항상 명시해서 쓴다.** KV 캐시 형식 `OLLAMA_KV_CACHE_TYPE`(f16 기본, q8_0, q4_0, Flash Attention 필요).
   - **오프라인 등록:** Modelfile `FROM /경로/파일.gguf`(또는 safetensors 폴더) + `ollama create`. 가져올 때 GGUF를 다시 양자화하지 않는다.
   - **Anthropic Messages API:** `/v1/messages` 일부 호환(v0.14.0에서 추가). `tool_choice`, `metadata`, `/v1/messages/count_tokens`는 지원하지 않는다.
-- **이 PoC에 주는 영향:** 콘솔의 AI 게이트웨이(`console/.../AiGateway.java`)는 `POST /anthropic/v1/messages`를 받아 upstream의 `/v1/messages`로 보낸다. upstream을 사내 vLLM으로 바꾸면 형식 변환 없이 연결될 가능성이 높다. 다만 콘솔 요청이 쓰는 Anthropic 고유 옵션(적응형 사고·effort·`fallbacks`)을 vLLM이 받는지는 **미확인**이라 게이트웨이에서 걸러야 할 수 있다. [가설]
+- **이 PoC에 주는 영향:** 콘솔의 AI 게이트웨이(`console/.../AiGateway.java`)는 `POST /anthropic/v1/messages`를 받아 upstream의 `/v1/messages`로 보낸다. upstream을 사내 vLLM으로 바꾸면 형식 변환 없이 연결될 가능성이 높다. 다만 콘솔 요청이 쓰는 Anthropic 고유 옵션(적응형 사고·effort·`fallbacks`)을 vLLM이 받는지는 **미확인**이라 게이트웨이에서 걸러야 할 수 있다. [가설] → 2026-12-30: 콘솔이 OpenAI 호환 형식으로 직접 보낼 수 있게 해 이 문제를 피한다([ai-server.md](../ai-server.md)). Ollama로 확인했고 vLLM은 미확인이다.
 
 ### 2.5 모델 최신성 [사실, 확인일 2026-12-07]
 

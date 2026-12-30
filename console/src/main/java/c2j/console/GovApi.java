@@ -68,7 +68,7 @@ final class GovApi {
     // ---------------------------------------------------------------- 세션 확인 뒤
 
     /** 처리했으면 응답 본문(또는 SENT), 아니면 null. */
-    Object handle(HttpExchange ex, Session s, String method, String[] seg, Map<String, String> q) throws IOException {
+    Object handle(HttpExchange ex, Session s, String method, String[] seg, Map<String, String> q) throws IOException, InterruptedException {
         switch (seg[0]) {
             case "approvals" -> {
                 if (method.equals("GET") && seg.length == 1) {
@@ -148,6 +148,9 @@ final class GovApi {
                         return Map.of("users", gov.users());
                     }
                 }
+                if (seg.length == 3 && seg[1].equals("ai-policy") && seg[2].equals("test") && method.equals("POST")) {
+                    return gov.testAi(s, Server.readJson(ex));
+                }
                 if (seg.length == 2 && seg[1].equals("ai-policy")) {
                     if (method.equals("GET")) {
                         return policyView();
@@ -177,6 +180,7 @@ final class GovApi {
         if (p.get("changedBy") instanceof String by) {
             p.put("changedByName", gov.nameOf(by));
         }
+        p.put("catalog", gov.ai.models().stream().map(m -> Map.of("id", m.id(), "label", m.label(), "note", m.note())).toList());
         List<Map<String, Object>> log = new ArrayList<>();
         for (Map<String, Object> r : gov.audit.all()) {
             if (List.of("AI_SENT", "AI_FAILED", "AI_BLOCKED", "AI_POLICY_CHANGED").contains(r.get("action"))) {

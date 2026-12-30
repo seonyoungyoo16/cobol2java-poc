@@ -231,7 +231,6 @@
   App.views.users = (main, p, q, alive) => usersPage(main, alive);
 
   // ---------------------------------------------------------------- AI 외부 전송 정책
-  const MODELS = [['claude-opus-5-5', 'Claude Opus 5.5', '정밀 검토'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5', '빠른 검토']];
   const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
   const describe = (p) => (p.mode === 'block' ? '차단' : `사내 게이트웨이 허용 (${hostOf(p.url)})`);
   const modeLabel = (p) => (p.mode === 'block' ? '차단' : '사내 게이트웨이로만 허용');
@@ -240,6 +239,7 @@
     const pol = await App.api('/api/admin/ai-policy');
     if (!alive()) return;
     const sends = pol.log;
+    const MODELS = pol.catalog.map((m) => [esc(m.id), esc(m.label), esc(m.note)]);
     main.innerHTML = `${B.head([['관리'], ['AI 외부 전송']], 'AI 외부 전송', '코드 비교 화면의 AI 검토가 원본 소스를 외부 모델로 보낼 수 있는지 정합니다. 기본값은 차단입니다.')}
       <div class="policy-state ${esc(pol.mode)}">
         <span class="ps-icon">${icon(pol.mode === 'block' ? 'lock' : 'send')}</span>

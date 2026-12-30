@@ -113,6 +113,8 @@ public final class Governance {
     final Clock clock;
     final AuditLog audit;
     final Config config;
+    /** AI 서버 형식·모델 목록(ai-server.properties). 보낼 주소와 허용 여부는 policy 가 정한다. */
+    final AiServer ai;
     final boolean seedMode;
     private final Map<String, User> users = new LinkedHashMap<>();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
@@ -129,6 +131,7 @@ public final class Governance {
         try {
             Files.createDirectories(dir);
             this.config = loadConfig();
+            this.ai = AiServer.load(dir);
             this.audit = new AuditLog(dir.resolve("audit"), clock);
             loadUsers();
             loadPolicy();
@@ -491,14 +494,16 @@ public final class Governance {
     synchronized Map<String, Object> policy() {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("mode", "block");
-        p.put("url", config.aiHosts().isEmpty() ? "" : "https://" + config.aiHosts().get(0) + "/anthropic");
-        p.put("models", List.of("claude-opus-5-5", "claude-sonnet-5-5"));
+        p.put("url", config.aiHosts().isEmpty() ? "" : ai.defaultUrl(config.aiHosts().get(0)));
+        p.put("models", ai.modelIds());
         p.put("daily", 20L);
         p.put("changedAt", null);
         p.put("changedBy", null);
         if (policy != null) {
             p.putAll(policy);
         }
+        // AI 서버 설정에서 빠진 모델은 전에 허용했더라도 허용 목록에서 뺀다
+        p.put("models", ((List<?>) p.get("models")).stream().filter(ai.modelIds()::contains).toList());
         p.put("hosts", config.aiHosts());
         p.put("today", sentToday());
         return p;
@@ -533,6 +538,53 @@ public final class Governance {
         return "사내 게이트웨이 허용 (" + URI.create((String) p.get("url")).getHost() + ")";
     }
 
+    /** AI 로 보낼 수 있는 주소인지: https(같은 PC 는 http 도), ai.hosts 에 등록된 호스트. */
+    void checkUrl(String url) {
+        URI u;
+        try {
+            u = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new Denied(400, "게이트웨이 주소 형식이 올바르지 않습니다.");
+        }
+        if (u.getHost() == null || !("https".equals(u.getScheme()) || "http".equals(u.getScheme()) && loopback(u.getHost()))) {
+            throw new Denied(400, "게이트웨이 주소는 https만 쓸 수 있습니다. 같은 PC의 게이트웨이(127.0.0.1)만 http를 쓸 수 있습니다.");
+        }
+        if (u.getUserInfo() != null || u.getQuery() != null || u.getFragment() != null) {
+            // 주소는 감사 기록에 남으므로 계정·키가 섞이지 않게 한다
+            throw new Denied(400, "주소에는 계정 정보나 ? 뒤의 값을 넣을 수 없습니다.");
+        }
+        if (!config.aiHosts().contains(u.getHost())) {
+            throw new Denied(400, "등록되지 않은 호스트입니다: " + u.getHost() + ". 등록 호스트: " + String.join(", ", config.aiHosts()));
+        }
+    }
+
+    /**
+     * AI 서버 연결 시험. 고정 문장만 보내므로 전송이 차단된 상태에서도 할 수 있지만, 주소 제한은 정책과 똑같이 적용한다.
+     * url·model 을 비우면 지금 정책의 주소와 설정의 첫 모델을 쓴다. 하루 한도에는 넣지 않고 AI_TESTED 로 남긴다.
+     */
+    Map<String, Object> testAi(Session s, Map<String, Object> req) throws InterruptedException {
+        String url = str(req, "url").isEmpty() ? (String) policy().get("url") : str(req, "url");
+        String model = str(req, "model").isEmpty() ? ai.modelIds().get(0) : str(req, "model");
+        checkUrl(url);
+        if (!ai.modelIds().contains(model)) {
+            throw new Denied(400, "AI 서버 설정에 없는 모델입니다: " + model);
+        }
+        LlmClient c = ai.client(System::getenv, AiCheck.WAIT);
+        if (c == null) {
+            throw new Denied(503, ai.unavailableReason());
+        }
+        Map<String, Object> r = AiCheck.run(c.withBaseUrl(url), model);
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("host", URI.create(url).getHost());
+        d.put("model", model);
+        d.put("ms", r.get("ms"));
+        if (r.get("reason") != null) {
+            d.put("reason", r.get("reason"));
+        }
+        audit.append(s.userId, user(s.userId).role.name(), s.ip, "AI_TESTED", "AI 외부 전송", Boolean.TRUE.equals(r.get("ok")) ? "ok" : "fail", d);
+        return r;
+    }
+
     @SuppressWarnings("unchecked")
     synchronized Map<String, Object> setPolicy(Session s, Map<String, Object> req) {
         String mode = str(req, "mode");
@@ -546,20 +598,8 @@ public final class Governance {
         List<String> models = req.get("models") instanceof List<?> l ? (List<String>) l : List.of();
         long daily = req.get("daily") instanceof Number n ? n.longValue() : -1;
         if (mode.equals("gateway")) {
-            URI u;
-            try {
-                u = URI.create(url);
-            } catch (IllegalArgumentException e) {
-                throw new Denied(400, "게이트웨이 주소 형식이 올바르지 않습니다.");
-            }
-            if (u.getHost() == null || !("https".equals(u.getScheme()) || "http".equals(u.getScheme()) && loopback(u.getHost()))) {
-                throw new Denied(400, "게이트웨이 주소는 https만 쓸 수 있습니다. 같은 PC의 게이트웨이(127.0.0.1)만 http를 쓸 수 있습니다.");
-            }
-            if (!config.aiHosts().contains(u.getHost())) {
-                throw new Denied(400, "등록되지 않은 호스트입니다: " + u.getHost() + ". 등록 호스트: " + String.join(", ", config.aiHosts()));
-            }
-            List<String> known = Assistant.MODELS.stream().map(Assistant.Model::id).toList();
-            if (models.isEmpty() || !known.containsAll(models)) {
+            checkUrl(url);
+            if (models.isEmpty() || !ai.modelIds().containsAll(models)) {
                 throw new Denied(400, "허용할 모델을 하나 이상 고르세요.");
             }
             if (daily < 1 || daily > 200) {
@@ -577,7 +617,7 @@ public final class Governance {
         if (reason.isEmpty()) {
             throw new Denied(400, "변경 사유를 적어 주세요.");
         }
-        if (describe(next).equals(describe(cur)) && next.get("models").equals(cur.get("models")) && daily == ((Number) cur.get("daily")).longValue()) {
+        if (describe(next).equals(describe(cur)) && url.equals(cur.get("url")) && next.get("models").equals(cur.get("models")) && daily == ((Number) cur.get("daily")).longValue()) {
             throw new Denied(400, "바뀐 설정이 없습니다.");
         }
         reauth(s, str(req, "password"), "AI 외부 전송");
@@ -586,6 +626,7 @@ public final class Governance {
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("before", describe(cur));
         d.put("after", describe(next));
+        d.put("url", url);
         d.put("models", String.join(",", models));
         d.put("daily", daily);
         d.put("reason", reason);
