@@ -115,7 +115,7 @@
       if (!info.canRequest) {
         controls = '<p class="sub">AI 검토 요청은 전환 개발자와 검토자만 할 수 있습니다.</p>';
       } else if (open && !info.available) {
-        controls = `<div class="alert warn">${icon('alert')}<div><b>Claude를 쓸 수 없습니다</b><p>${esc(info.unavailableReason)}</p></div></div>`;
+        controls = `<div class="alert warn">${icon('alert')}<div><b>AI 검토를 쓸 수 없습니다</b><p>${esc(info.unavailableReason)}</p></div></div>`;
       } else if (!running) {
         const models = info.models.filter((m) => !open || pol.models.includes(m.id));
         if (!models.some((m) => m.id === model) && models.length) model = models[0].id;
@@ -130,7 +130,7 @@
       const intro = !r && !running && state !== 'error' && open && info.canRequest ? `
         <div class="ai-intro">
           <p>${what()}</p>
-          <p class="ai-note">${icon('send')}<span>이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 Claude로 전송됩니다.</span></p>
+          <p class="ai-note">${icon('send')}<span>이 프로그램의 원본 COBOL${info.task === 'review' ? '과 변환 Java' : ''}, 사용하는 카피북이 사내 게이트웨이 <span class="mono">${esc(pol.host)}</span>를 거쳐 AI 서버(${esc(info.models[0].provider)})로 전송됩니다.</span></p>
         </div>` : '';
       const shown = running ? text : r ? r.text : '';
       return `<div class="ai-body" id="aiBody">${policyNote()}${top}${intro}${controls}${meta}

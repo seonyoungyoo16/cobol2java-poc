@@ -145,13 +145,14 @@ java -cp build/converter c2j.conv.Main convert \
 
 변환된 프로그램 단독 실행: 파일은 JCL DD 이름과 같은 환경변수로 넘긴다 (`DD_TCATBALF=...`), PARM은 `--parm 2022071800`.
 
-## AI 검토 (Claude)
+## AI 검토
 
 코드 비교 화면의 **AI 검토** 버튼. 변환된 프로그램은 "동작이 달라질 수 있는 지점·코드 다듬기·추가할 검증 데이터"를,
 막힌 프로그램은 "막는 구문별 해설·처리 방법·변환기 보완 순서"를 Claude가 정리한다. 응답 속 `COBOL 172행`, `Java 287행`을 누르면 해당 줄로 이동한다.
 
-- 키: `ANTHROPIC_API_KEY` 환경변수(없으면 패널이 설정 방법을 안내하고 호출하지 않음). `ANTHROPIC_BASE_URL`이 있으면 그 주소로 보낸다.
-- 모델: Claude Opus 5.5(기본), Claude Sonnet 5.5. 적응형 사고·effort `high`, 스트리밍, 거절 시 서버 측 대체 모델(`fallbacks: "default"`).
+- AI 서버: 기본은 Claude이고, `ai-server.properties`로 사내 vLLM·Ollama·LLM 게이트웨이(OpenAI 호환)로 바꾼다. 설정·사내 인증서·연결 시험(`scripts/ai-check.sh`): [docs/ai-server.md](docs/ai-server.md)
+- 키: 기본은 `ANTHROPIC_API_KEY` 환경변수(없으면 패널이 설정 방법을 안내하고 호출하지 않음). 보낼 주소는 AI 정책이 정한다.
+- 모델(기본 설정): Claude Opus 5.5(기본), Claude Sonnet 5.5. 적응형 사고·effort `high`, 스트리밍, 거절 시 서버 측 대체 모델(`fallbacks: "default"`).
 - 결과는 `out/assist/<프로그램>/<review|blockers>.json`에 저장해 다시 열 때 재호출하지 않는다. 소스가 바뀌면 "검토 뒤에 소스가 바뀌었습니다"로 표시.
 - 전송 범위: 런타임 규칙 문서(`docs/runtime-rules.md`), 이 프로그램의 검증 기록 요약, COBOL 원본, 사용 카피북, (있으면) 변환 Java. 이 순서로 붙이고 작업 지시는 맨 뒤에 둔다.
   - 런타임 규칙: `c2j.rt`가 MOVE·산술·비교·DISPLAY·파일 상태·KSDS·CEE3ABD 등을 실제로 어떻게 실행하는지와 규칙마다 확인 상태(실행 비교·프로브·단위 테스트·미검증·의도한 차이). Claude가 규칙에 적힌 동작을 "확인 필요"로 남기지 않고 규칙 번호(RT-xx)를 근거로 쓰게 한다. 문서가 드는 테스트 이름이 실제로 있는지 `AssistantContextTest`가 확인한다.

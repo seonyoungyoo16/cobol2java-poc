@@ -101,7 +101,9 @@
 
 모든 비 GET 요청은 `X-C2J-CSRF` 헤더(로그인 응답의 `csrf`)가 있어야 한다. 없거나 다르면 403. 첫 로그인(`mustChange`)은 비밀번호를 바꾸기 전까지 다른 API가 403 `{mustChange:true}`.
 
-감사 이벤트: `LOGIN_OK`, `LOGIN_FAIL`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `LOGOUT`, `SESSION_EXPIRED`, `DENIED`, `SOURCE_VIEWED`, `JAVA_DOWNLOADED`, `RUN_VIEWED`, `APPROVAL_REQUESTED`, `APPROVAL_REVIEWED`, `APPROVAL_APPROVED`, `APPROVAL_REJECTED`, `APPROVAL_INVALIDATED`, `EVIDENCE_EXPORTED`, `AI_SENT`, `AI_BLOCKED`, `AI_POLICY_CHANGED`, `USER_CREATED`, `ROLE_CHANGED`, `AUDIT_VERIFIED`, `AUDIT_EXPORTED`, `REAUTH_FAIL`, `PASSWORD_CHANGED`.
+`POST /api/admin/ai-policy/test` `{url, model}`(보안관리자): AI 서버 연결 시험. 고정 문장만 보내고 주소 제한은 정책과 같다. 결과는 `AI_TESTED`로 남는다. 설정은 [ai-server.md](ai-server.md).
+
+감사 이벤트: `AI_TESTED`, `LOGIN_OK`, `LOGIN_FAIL`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `LOGOUT`, `SESSION_EXPIRED`, `DENIED`, `SOURCE_VIEWED`, `JAVA_DOWNLOADED`, `RUN_VIEWED`, `APPROVAL_REQUESTED`, `APPROVAL_REVIEWED`, `APPROVAL_APPROVED`, `APPROVAL_REJECTED`, `APPROVAL_INVALIDATED`, `EVIDENCE_EXPORTED`, `AI_SENT`, `AI_BLOCKED`, `AI_POLICY_CHANGED`, `USER_CREATED`, `ROLE_CHANGED`, `AUDIT_VERIFIED`, `AUDIT_EXPORTED`, `REAUTH_FAIL`, `PASSWORD_CHANGED`.
 
 검토 완료 조건(2026-12-16 추가): 정적 위험 규칙 "높음"이 1건 이상인 프로그램은 검토자 확인 항목이 3개에서 4개로 늘어난다
 ("높음 위험 규칙을 하나씩 확인하고 검증 데이터가 그 경로를 지나는지 봤다"). 서버가 개수를 검사해 모자라면 400. 검토 이력에 `riskHigh` 를 남긴다.
